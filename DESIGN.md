@@ -4,7 +4,7 @@ Single-user app. Goal: a weekly plan I can follow blindly, which adjusts itself 
 
 ## Core principle: chat-first
 The whole app is typed or spoken, not button-driven. No "Bench Press" / "Squat" buttons.
-- One chat box (type, or dictate with the iPhone keyboard mic).
+- One chat box: type, or tap the mic and talk. The app records, the server transcribes through OpenRouter (works in every browser, Brave included), and the text lands in the box to edit before sending. ✓ or Enter finishes, ✗ or Esc throws it away.
 - Everything goes through it: logging sessions, logging weight, setting goals, editing goals, marking time off, asking for a replan.
 - The AI asks follow-up questions until the log is complete. It only stops early if I say "skip".
 - Before saving, it shows a structured summary card. Nothing is saved until I tap Save (or fix it in chat).
@@ -23,7 +23,7 @@ The AI acts like a real trainer: flexible by default, firm only where it matters
 ## Platform
 - iPhone web app, installable to the home screen.
 - Hosted: Next.js + TypeScript on Vercel, Postgres on Supabase, simple single-user login.
-- AI: Claude models through OpenRouter (parse logs, ask follow-ups, generate plans). Default model: Haiku 5.5 while testing.
+- AI: Claude models through OpenRouter (parse logs, ask follow-ups, generate plans). Default model: Sonnet 5.5.
 - Strava / Coros integration: **deferred**. Runs are logged in chat for now.
 
 ## Training data
@@ -45,7 +45,9 @@ The AI acts like a real trainer: flexible by default, firm only where it matters
 - The AI builds the weekly plan.
 - Hard guardrails enforced in code (a plan that breaks them is rejected and regenerated):
   e.g. max +10 lb/week on bench, long run grows at most ~10–15%/week, deload weeks respected.
-- Replans every Sunday night, and whenever I ask in chat.
+- Weeks run Sunday to Saturday. Replans every Saturday night, and whenever I ask in chat.
+- Rolling 3-week window: this week and the next 2 are always planned, so I can lighten a heavy week before it arrives.
+  The later weeks are projections. Each Saturday the coach re-checks them against what I logged, keeping my own chat edits unless a review or guardrail forces a change.
 - Time off: mark weeks ahead ("away Dec 22–28"). The plan adds a deload week every 4–5 weeks.
 - Failed lift (did the session, missed the reps): repeat the weight next week.
   Two fails in a row → drop 5–10% and build back up.

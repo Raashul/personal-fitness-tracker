@@ -14,8 +14,18 @@ export async function createDb(opts: { url?: string; memory?: boolean } = {}): P
     const { drizzle } = await import("drizzle-orm/postgres-js");
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
     const postgres = (await import("postgres")).default;
-    // prepare:false keeps it compatible with Supabase's transaction pooler.
-    const db = drizzle(postgres(url, { prepare: false, max: 5 }), { schema });
+    // Supabase's transaction pooler (port 6543) has no prepared statements and wants TLS. Each
+    // serverless instance keeps a small pool that closes when idle; the pooler multiplexes them.
+    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
+    const sql = postgres(url, {
+      prepare: false,
+      max: 3,
+      idle_timeout: 20,
+      connect_timeout: 10,
+      ssl: local ? false : "require",
+      onnotice: () => {}, // migrate's "already exists, skipping" on every cold start
+    });
+    const db = drizzle(sql, { schema });
     await migrate(db, { migrationsFolder: MIGRATIONS });
     return db as unknown as Db;
   }

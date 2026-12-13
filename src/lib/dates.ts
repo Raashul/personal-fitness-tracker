@@ -39,12 +39,21 @@ export function weekdayOf(date: IsoDate): Weekday {
   return js === 0 ? 7 : js;
 }
 
-/** The Monday of the week containing date. */
+/** The Sunday that starts the week containing date. Weeks run Sunday to Saturday. */
 export function weekStartOf(date: IsoDate): IsoDate {
-  return addDays(date, 1 - weekdayOf(date));
+  return addDays(date, -(weekdayOf(date) % 7));
 }
 
-/** The 7 dates Mon..Sun of the week starting at weekStart. */
+/** Weeks the coach keeps planned: this week and the next two. */
+export const PLAN_HORIZON_WEEKS = 3;
+
+/** Start dates (Sundays) of the planning window for today, oldest first. */
+export function planWindow(today: IsoDate): IsoDate[] {
+  const start = weekStartOf(today);
+  return Array.from({ length: PLAN_HORIZON_WEEKS }, (_, i) => addDays(start, i * 7));
+}
+
+/** The 7 dates Sun..Sat of the week starting at weekStart. */
 export function weekDates(weekStart: IsoDate): IsoDate[] {
   return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 }
@@ -67,28 +76,28 @@ export function quarterEnd(q: QuarterId): IsoDate {
 }
 
 /**
- * A training week belongs to the quarter that contains its Monday.
- * Q1 2027 therefore runs from the week of Mon Jan 4 to the week of Mon Mar 29 (13 weeks).
+ * A training week belongs to the quarter that contains its Sunday.
+ * Q1 2027 therefore runs from the week of Sun Jan 3 to the week of Sun Mar 28 (13 weeks).
  */
 export function trainingQuarterOf(weekStart: IsoDate): QuarterId {
   return quarterOf(weekStartOf(weekStart));
 }
 
-/** Mondays of every training week in the quarter, in order. */
+/** Start dates (Sundays) of every training week in the quarter, in order. */
 export function quarterWeeks(q: QuarterId): IsoDate[] {
   const start = quarterStart(q);
   const end = quarterEnd(q);
-  let monday = weekStartOf(start);
-  if (monday < start) monday = addDays(monday, 7);
+  let first = weekStartOf(start);
+  if (first < start) first = addDays(first, 7);
   const out: IsoDate[] = [];
-  for (let d = monday; d <= end; d = addDays(d, 7)) out.push(d);
+  for (let d = first; d <= end; d = addDays(d, 7)) out.push(d);
   return out;
 }
 
 /** 1-based week number of weekStart within its training quarter. */
 export function weekNumberInQuarter(weekStart: IsoDate): number {
-  const monday = weekStartOf(weekStart);
-  return quarterWeeks(trainingQuarterOf(monday)).indexOf(monday) + 1;
+  const start = weekStartOf(weekStart);
+  return quarterWeeks(trainingQuarterOf(start)).indexOf(start) + 1;
 }
 
 export function nextQuarter(q: QuarterId): QuarterId {

@@ -205,7 +205,7 @@ function TimeOffBody({ p }: { p: P<"set_time_off"> }) {
 const WEEKDAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function SplitBody({ p }: { p: P<"update_split"> }) {
-  const days = [...p.split].sort((a, b) => a.weekday - b.weekday);
+  const days = [...p.split].sort((a, b) => (a.weekday % 7) - (b.weekday % 7));
   return (
     <div className="flex flex-col gap-3">
       <ul className="flex flex-col gap-1">

@@ -14,7 +14,7 @@ import type {
 import { addDays, quarterWeeks, trainingQuarterOf, weekDates, weekNumberInQuarter, weekdayOf } from "@/lib/dates";
 import { callClaude, firstToolUse, textOf, type MessageParam, type TextBlockParam } from "./client";
 import { COACH_SYSTEM, PLANNER_SYSTEM, serializeContext, weekdayName } from "./prompt";
-import { PROPOSAL_TOOLS, SUBMIT_WEEK_PLAN_TOOL, parseProposalCall, parseWeekPlan } from "./tools";
+import { PROPOSAL_TOOLS, SUBMIT_PLAN, SUBMIT_PLAN_TOOL, parsePlan, parseProposalCall } from "./tools";
 
 export { setAnthropicClient, type CoachClient } from "./client";
 
@@ -77,7 +77,7 @@ function describeProposal(p: Proposal): string {
     case "update_split":
       return "a new weekly split";
     case "replan":
-      return `a replan of the week of ${p.weekStart}`;
+      return `a replan from the week of ${p.weekStart}`;
   }
 }
 
@@ -118,7 +118,7 @@ function finalizeProposal(proposal: Proposal, ctx: CoachContext, history: ChatMe
       return { ...proposal, log };
     }
     case "change_week": {
-      const target = [ctx.currentWeek, ctx.upcomingWeek].find((w) => w?.weekStart === proposal.weekStart);
+      const target = [ctx.currentWeek, ...ctx.upcomingWeeks].find((w) => w?.weekStart === proposal.weekStart);
       if (!target) return proposal;
       const changes = proposal.changes.map((c) => {
         const current = target.sessions.find((s) => s.date === c.date);
@@ -189,75 +189,114 @@ export async function runChatTurn(input: {
   return { text: REPHRASE_TEXT, proposal: null };
 }
 
-export interface GeneratedWeek {
-  draft: WeekPlanDraft;
+/** A guardrail violation in one week of a planned block. */
+export type PlanViolation = GuardrailViolation & { weekStart: IsoDate };
+
+export interface GeneratedPlans {
+  /** One draft per requested week, in the requested order. */
+  drafts: WeekPlanDraft[];
   /** Violations still present after the last attempt (empty on success). */
-  violations: GuardrailViolation[];
+  violations: PlanViolation[];
   attempts: number;
 }
 
 const MAX_PLAN_ATTEMPTS = 3;
+const PLAN_TOKENS_PER_WEEK = 8000;
 
-function planRequest(weekStart: IsoDate, reason: string, ctx: CoachContext): string {
-  const quarter = trainingQuarterOf(weekStart);
+function existingPlanLine(weekStart: IsoDate, ctx: CoachContext): string {
+  const plan = [ctx.currentWeek, ...ctx.upcomingWeeks].find((w) => w?.weekStart === weekStart);
+  if (!plan) return "No plan yet for this week.";
+  const line = `Existing plan: v${plan.version} (${plan.source}), shown in the context under weekStart ${weekStart}.`;
+  return plan.source === "chat_change"
+    ? `${line} Its latest version holds the user's own chat edits: keep their day layout and changes unless the last review or a guardrail forces otherwise.`
+    : line;
+}
+
+function planRequest(weekStarts: IsoDate[], reason: string, ctx: CoachContext): string {
   const split = new Map(ctx.settings.split.map((d) => [d.weekday, d]));
   const offOn = (date: IsoDate) => ctx.timeOff.find((t) => t.start <= date && date <= t.end);
-  const days = weekDates(weekStart).map((date) => {
-    const d = split.get(weekdayOf(date));
-    const off = offOn(date);
-    return `- ${weekdayName(weekdayOf(date))} ${date}: ${d ? `${d.title} [${d.kind}]` : "no split entry"}${off ? ` — TIME OFF (${off.kind})` : ""}`;
+  const weeks = weekStarts.flatMap((weekStart) => {
+    const quarter = trainingQuarterOf(weekStart);
+    const days = weekDates(weekStart).map((date) => {
+      const d = split.get(weekdayOf(date));
+      const off = offOn(date);
+      return `- ${weekdayName(weekdayOf(date))} ${date}: ${d ? `${d.title} [${d.kind}]` : "no split entry"}${off ? ` — TIME OFF (${off.kind})` : ""}`;
+    });
+    return [
+      "",
+      `## Week of ${weekStart} (Sunday) to ${addDays(weekStart, 6)} (Saturday)`,
+      `Training quarter ${quarter}, week ${weekNumberInQuarter(weekStart)} of ${quarterWeeks(quarter).length}.`,
+      existingPlanLine(weekStart, ctx),
+      "Dates and split:",
+      ...days,
+    ];
   });
-  const latest = ctx.currentWeek
-    ? `The CURRENT WEEK PLAN in the context (week of ${ctx.currentWeek.weekStart}) is the latest plan; use it with the logs and the review as the baseline.`
-    : "There is no previous plan; start conservatively from the current bests.";
+  const count = weekStarts.length === 1 ? "1 week" : `${weekStarts.length} consecutive weeks`;
   return [
-    `Build the plan for the week of ${weekStart} (Monday) to ${addDays(weekStart, 6)} (Sunday).`,
+    `Build the plan for ${count}: ${weekStarts.join(", ")}.`,
     `Reason for this plan: ${reason}`,
-    `Training quarter ${quarter}, week ${weekNumberInQuarter(weekStart)} of ${quarterWeeks(quarter).length}.`,
+    ...weeks,
     "",
-    "Dates and split:",
-    ...days,
-    "",
-    latest,
-    "Call submit_week_plan with the full week.",
+    ctx.currentWeek || ctx.lastWeekReview
+      ? "Use the plans, logs and last week's review in the context as the baseline; each later week builds on the week before it in this block."
+      : "There is no previous plan; start conservatively from the current bests.",
+    `Call ${SUBMIT_PLAN} once with all ${weekStarts.length} week(s) in weeks, oldest first.`,
   ].join("\n");
 }
 
-function violationsText(violations: GuardrailViolation[]): string {
+function violationsText(violations: PlanViolation[]): string {
   return [
     "The plan breaks these hard guardrails:",
-    ...violations.map((v) => `- [${v.code}]${v.date ? ` ${v.date}` : ""}: ${v.message}`),
-    "Fix every one, keep the rest of the plan as it is, and call submit_week_plan again with the full corrected week.",
+    ...violations.map((v) => `- week of ${v.weekStart} [${v.code}]${v.date ? ` ${v.date}` : ""}: ${v.message}`),
+    `Fix every one, keep the rest of the plan as it is, and call ${SUBMIT_PLAN} again with every week in full.`,
   ].join("\n");
+}
+
+/** Why the submitted weeks don't line up with the requested ones, or null when they match exactly. */
+function weekMismatch(drafts: WeekPlanDraft[], weekStarts: IsoDate[]): string | null {
+  const got = drafts.map((d) => d.weekStart);
+  const missing = weekStarts.filter((w) => !got.includes(w));
+  const extra = got.filter((w) => !weekStarts.includes(w));
+  const duplicated = got.filter((w, i) => got.indexOf(w) !== i);
+  if (!missing.length && !extra.length && !duplicated.length) return null;
+  return [
+    `The plan must contain exactly these weeks (weekStart): ${weekStarts.join(", ")}.`,
+    missing.length ? `Missing: ${missing.join(", ")}.` : null,
+    extra.length ? `Not requested: ${extra.join(", ")}.` : null,
+    duplicated.length ? `Submitted twice: ${[...new Set(duplicated)].join(", ")}.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
- * Build the plan for one week. Validates with validateWeekPlan from @/lib/plan and
- * regenerates with the violations fed back, up to a few attempts.
- * `validate` is injected so callers (and tests) control the guardrail inputs.
+ * Build the plans for a block of consecutive weeks in one tool call. Validates with the
+ * injected `validate` (callers chain each week onto the ones before it) and regenerates
+ * with the violations fed back, up to a few attempts.
  */
-export async function generateWeekPlan(input: {
-  weekStart: IsoDate;
-  reason: string; // "weekly", "goal change: squat 300 → 285", …
+export async function generateWeekPlans(input: {
+  weekStarts: IsoDate[]; // consecutive Sundays, oldest first
+  reason: string; // "weekly review", "goal change: squat 300 → 285", …
   context: CoachContext;
-  validate: (draft: WeekPlanDraft) => GuardrailViolation[];
-}): Promise<GeneratedWeek> {
-  const { weekStart, reason, context, validate } = input;
+  validate: (drafts: WeekPlanDraft[]) => PlanViolation[];
+}): Promise<GeneratedPlans> {
+  const { weekStarts, reason, context, validate } = input;
   const system = systemBlocks(PLANNER_SYSTEM, context);
-  const messages: MessageParam[] = [{ role: "user", content: planRequest(weekStart, reason, context) }];
-  let last: { draft: WeekPlanDraft; violations: GuardrailViolation[] } | null = null;
+  const messages: MessageParam[] = [{ role: "user", content: planRequest(weekStarts, reason, context) }];
+  const maxTokens = PLAN_TOKENS_PER_WEEK * weekStarts.length;
+  let last: { drafts: WeekPlanDraft[]; violations: PlanViolation[] } | null = null;
   let attempts = 0;
 
   while (attempts < MAX_PLAN_ATTEMPTS) {
     attempts++;
     // tool_choice stays auto (forcing a tool is rejected by current models); the prompt asks for the call.
-    const res = await callClaude({ system, messages, tools: [SUBMIT_WEEK_PLAN_TOOL], purpose: "plan", maxTokens: 8000 });
+    const res = await callClaude({ system, messages, tools: [SUBMIT_PLAN_TOOL], purpose: "plan", maxTokens });
     if (res.stop_reason === "refusal") break;
     if (res.content.length > 0) messages.push({ role: "assistant", content: res.content });
 
     const call = firstToolUse(res);
     if (!call) {
-      messages.push({ role: "user", content: "Submit the plan now by calling submit_week_plan with all 7 days." });
+      messages.push({ role: "user", content: `Submit the plan now by calling ${SUBMIT_PLAN} with every week, 7 days each.` });
       continue;
     }
     const reply = (content: string): MessageParam => ({
@@ -265,23 +304,26 @@ export async function generateWeekPlan(input: {
       content: [{ type: "tool_result", tool_use_id: call.id, is_error: true, content }],
     });
 
-    const parsed = parseWeekPlan(call.input);
+    const parsed = parsePlan(call.input);
     if (!parsed.ok) {
-      messages.push(reply(`Invalid plan:\n${parsed.error}\nFix it and call submit_week_plan again with the full week.`));
+      messages.push(reply(`Invalid plan:\n${parsed.error}\nFix it and call ${SUBMIT_PLAN} again with every week in full.`));
       continue;
     }
-    const draft: WeekPlanDraft = {
-      ...parsed.draft,
-      weekStart,
-      sessions: [...parsed.draft.sessions].sort((a, b) => a.date.localeCompare(b.date)),
-    };
-    const violations = validate(draft);
-    last = { draft, violations };
+    const mismatch = weekMismatch(parsed.drafts, weekStarts);
+    if (mismatch) {
+      messages.push(reply(`${mismatch}\nCall ${SUBMIT_PLAN} again with every requested week in full.`));
+      continue;
+    }
+    const drafts = [...parsed.drafts]
+      .sort((a, b) => a.weekStart.localeCompare(b.weekStart))
+      .map((d) => ({ ...d, sessions: [...d.sessions].sort((a, b) => a.date.localeCompare(b.date)) }));
+    const violations = validate(drafts);
+    last = { drafts, violations };
     if (violations.length === 0) break;
     messages.push(reply(violationsText(violations)));
   }
 
-  if (!last) throw new Error(`Week plan generation failed: no valid plan after ${attempts} attempt(s).`);
+  if (!last) throw new Error(`Plan generation failed: no valid plan after ${attempts} attempt(s).`);
   return { ...last, attempts };
 }
 

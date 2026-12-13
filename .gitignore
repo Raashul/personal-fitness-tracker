@@ -51,3 +51,6 @@ next-env.d.ts
 
 # local Claude Code config
 /.claude/
+
+# local data backups (scripts/push-local-to-postgres.mts)
+/backups/

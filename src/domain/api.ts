@@ -34,13 +34,18 @@ export type LoginRequest = z.infer<typeof LoginRequest>;
 
 /** POST /api/logout — clears the session cookie. */
 
-/** GET|POST /api/cron/weekly — Authorization: Bearer $CRON_SECRET. Replans next week. */
+/** GET|POST /api/cron/weekly — Authorization: Bearer $CRON_SECRET. Replans next week and the two after it; planId is next week's. */
 export interface CronWeeklyResponse {
   weekStart: string;
   planId: string;
 }
 
 /** Error body for any non-2xx response. */
+/** POST /api/transcribe: the voice recording's transcript. */
+export interface TranscribeResponse {
+  text: string;
+}
+
 export interface ApiError {
   error: string;
 }

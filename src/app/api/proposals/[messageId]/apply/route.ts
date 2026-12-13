@@ -5,7 +5,7 @@ import { followUpAfterApply } from "@/lib/ai";
 import { applyProposal } from "@/lib/proposals/apply";
 import { handle, HttpError, todayFor } from "../../../_lib/http";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 export async function POST(_req: Request, { params }: { params: Promise<{ messageId: string }> }) {
   return handle(async () => {

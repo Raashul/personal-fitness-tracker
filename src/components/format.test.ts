@@ -12,9 +12,11 @@ import {
   formatPace,
   formatPlannedItem,
   formatSets,
+  formatVsUsual,
   formatWeekRange,
   goalProgress,
   quarterChip,
+  sessionHeadline,
   weeklySeries,
 } from "./format";
 
@@ -164,20 +166,23 @@ describe("goalProgress", () => {
     expect(goalProgress(6600, 6300, 6450)).toBeCloseTo(0.5);
     expect(goalProgress(190, 180, 195)).toBe(0);
   });
+  it("is 0 when the baseline is unknown", () => {
+    expect(goalProgress(null, 200, 195)).toBe(0);
+  });
 });
 
 describe("weeklySeries", () => {
-  const weeks = ["2026-12-07", "2026-12-14"];
+  const weeks = ["2026-12-06", "2026-12-13"];
   const entries = [
-    { date: "2026-12-08", v: 3 },
-    { date: "2026-12-10", v: 5 },
-    { date: "2026-12-15", v: 4 },
+    { date: "2026-12-07", v: 3 },
+    { date: "2026-12-09", v: 5 },
+    { date: "2026-12-14", v: 4 },
   ];
   it("max per week", () => {
     expect(weeklySeries(entries, weeks, (e) => e.v, "max").map((p) => p.value)).toEqual([5, 4]);
   });
   it("sum per week, null for empty weeks", () => {
-    expect(weeklySeries(entries, [...weeks, "2026-12-21"], (e) => e.v, "sum").map((p) => p.value)).toEqual([
+    expect(weeklySeries(entries, [...weeks, "2026-12-20"], (e) => e.v, "sum").map((p) => p.value)).toEqual([
       8,
       4,
       null,
@@ -205,5 +210,25 @@ describe("describeGoalChange", () => {
   it("add and drop", () => {
     expect(describeGoalChange({ op: "add", before: null, after: draft })).toBe("Added Bench 1RM: 235 lb");
     expect(describeGoalChange({ op: "drop", before: draft, after: null })).toBe("Dropped Bench 1RM");
+  });
+});
+
+describe("week rows", () => {
+  it("leads a day with its first item's number", () => {
+    const bench: PlannedItem = { type: "strength", exercise: "Bench", movement: "bench", sets: [1, 2, 3].map(() => ({ weightLb: 190, reps: 5 })), isTest: false };
+    const longRun: PlannedItem = { type: "run", runType: "long", distanceMi: 8, paceSecPerMi: null, structure: "all easy" };
+    expect(sessionHeadline([bench, longRun])).toBe("190 × 5 × 3");
+    expect(sessionHeadline([longRun])).toBe("8 mi");
+    expect(sessionHeadline([{ type: "accessory", exercise: "Rows", prescription: "3 × 10" }])).toBe("3 × 10");
+    expect(sessionHeadline([])).toBeNull();
+    const ramp: PlannedItem = { type: "strength", exercise: "Squat", movement: "squat", sets: [...sets(135, 3), ...sets(155, 2), ...sets(185, 1)], isTest: true };
+    expect(sessionHeadline([ramp])).toBe("top 185 × 1");
+  });
+
+  it("signs the load against the usual", () => {
+    expect(formatVsUsual(16)).toBe("+16%");
+    expect(formatVsUsual(-36)).toBe("−36%");
+    expect(formatVsUsual(0)).toBe("0%");
+    expect(formatVsUsual(null)).toBe("—");
   });
 });

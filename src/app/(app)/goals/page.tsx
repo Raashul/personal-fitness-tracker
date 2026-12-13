@@ -57,9 +57,9 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
     listWeights(db, since, today),
     listTimeOff(db, since, quarterEnd(quarter)),
   ]);
-  const goals = allGoals.filter((g) => g.status === "active" || g.status === "achieved");
+  const goals = allGoals.filter((g) => g.status !== "replaced" && g.status !== "dropped");
   const assessments = assessGoals({
-    goals,
+    goals: goals.filter((g) => g.status === "active"),
     records,
     logs,
     weights,
@@ -121,9 +121,13 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
               <section key={group} className="flex flex-col gap-2.5">
                 <SectionLabel>{group}</SectionLabel>
                 <ul className="flex flex-col gap-2.5">
-                  {inGroup.map((g) => (
-                    <GoalRow key={g.id} goal={g} assessment={byGoal.get(g.id)} />
-                  ))}
+                  {inGroup.map((g) =>
+                    g.result === null ? (
+                      <GoalRow key={g.id} goal={g} assessment={byGoal.get(g.id)} />
+                    ) : (
+                      <ClosedGoalRow key={g.id} goal={g} result={g.result} />
+                    ),
+                  )}
                 </ul>
               </section>
             );
@@ -207,13 +211,7 @@ function GoalRow({ goal, assessment }: { goal: Goal; assessment: GoalAssessment 
         <span className="px-2 text-xl text-label">→</span>
         <span className={atRisk ? "text-warn" : "text-accent"}>{formatGoalValue(goal.target, goal.unit)}</span>
       </p>
-      <div className="mt-3">
-        <ProgressBar value={progress} tone={atRisk ? "warn" : "accent"} label={`${goal.label} progress`} />
-        <div className="mt-1 flex justify-between text-[11px] text-label">
-          <span>{formatGoalValue(goal.baseline, goal.unit)}</span>
-          <span>{formatGoalValue(goal.target, goal.unit)}</span>
-        </div>
-      </div>
+      <GoalBar goal={goal} value={progress} tone={atRisk ? "warn" : "accent"} />
       {assessment?.explanation ? (
         <p className={`mt-2 text-sm ${atRisk ? "text-warn" : "text-muted"}`}>{assessment.explanation}</p>
       ) : null}
@@ -231,6 +229,45 @@ function GoalRow({ goal, assessment }: { goal: Goal; assessment: GoalAssessment 
           ))}
         </ul>
       ) : null}
+    </Card>
+  );
+}
+
+function GoalBar({ goal, value, tone }: { goal: Goal; value: number; tone: Tone }) {
+  if (goal.baseline === null) return null;
+  return (
+    <div className="mt-3">
+      <ProgressBar value={value} tone={tone} label={`${goal.label} progress`} />
+      <div className="mt-1 flex justify-between text-[11px] text-label">
+        <span>{formatGoalValue(goal.baseline, goal.unit)}</span>
+        <span>{formatGoalValue(goal.target, goal.unit)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** A goal whose quarter is over: what was reached against the target. */
+function ClosedGoalRow({ goal, result }: { goal: Goal; result: number }) {
+  const achieved = goal.status === "achieved";
+  const target = formatGoalValue(goal.target, goal.unit);
+  const gap = formatGoalValue(Math.abs(goal.target - result), goal.unit);
+  return (
+    <Card as="li">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-sm font-medium text-muted">{goal.label}</p>
+        <Chip tone={achieved ? "accent" : "warn"}>{achieved ? "Achieved" : "Missed"}</Chip>
+      </div>
+      <p className="num mt-1 text-3xl font-semibold tracking-tight">
+        <span className="text-ink">{formatGoalValue(result, goal.unit)}</span>
+        <span className="px-2 text-xl text-label">→</span>
+        <span className={achieved ? "text-accent" : "text-label"}>{target}</span>
+      </p>
+      <GoalBar goal={goal} value={achieved ? 1 : goalProgress(goal.baseline, goal.target, result)} tone={achieved ? "accent" : "warn"} />
+      <p className="mt-2 text-sm text-muted">
+        {achieved
+          ? `Goal was ${target}. Done.`
+          : `Goal was ${target}. Finished at ${formatGoalValue(result, goal.unit)}, ${gap} short.`}
+      </p>
     </Card>
   );
 }

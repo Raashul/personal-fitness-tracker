@@ -1,7 +1,6 @@
 // CONTRACT — applies a confirmed proposal. Owner: data/server worker.
 import "server-only";
 import type {
-  GuardrailViolation,
   IsoDate,
   LiftKey,
   PersonalRecord,
@@ -19,9 +18,18 @@ import type {
 } from "@/domain/types";
 import type { Db } from "@/db/client";
 import * as repo from "@/db/repo";
-import { addDays, weekDates, weekdayOf, weekStartOf } from "@/lib/dates";
+import {
+  addDays,
+  PLAN_HORIZON_WEEKS,
+  planWindow,
+  trainingQuarterOf,
+  weekDates,
+  weekdayOf,
+  weekNumberInQuarter,
+  weekStartOf,
+} from "@/lib/dates";
 import { estimate1RM, validateWeekPlan } from "@/lib/plan";
-import { generateWeekPlan } from "@/lib/ai";
+import { generateWeekPlans, type PlanViolation } from "@/lib/ai";
 import { ApplyError, callCoach, CoachUnavailableError } from "./errors";
 
 export interface ApplyResult {
@@ -32,11 +40,12 @@ export interface ApplyResult {
 /**
  * Applies one proposal. Effects by type:
  * - log_session: adds the log; marks the matched planned session done/partial in a new plan version.
- * - log_weight / set_records / set_time_off: inserts rows; time off overlapping the current or next week triggers a replan of that week.
+ * - log_weight / set_records / set_time_off: inserts rows; time off overlapping the planning window replans
+ *   from the earliest affected week through the end of the window.
  * - change_week: writes a new version of that week with the changed days (source "chat_change").
- * - change_goals: applies adds/updates/drops with reasons, then replans the current week from today on.
- * - update_split: saves settings, then replans the current week from today on.
- * - replan: regenerates the given week (source "on_demand").
+ * - change_goals: applies adds/updates/drops with reasons, then replans the window from today on.
+ * - update_split: saves settings, then replans the window from today on.
+ * - replan: regenerates from the given week through the end of the window (source "on_demand").
  *
  * The write itself always lands; a follow-on replan that fails because the coach is
  * unavailable is reported in `effects` instead of failing the whole apply.
@@ -64,17 +73,17 @@ export async function applyProposal(db: Db, proposal: Proposal, today: IsoDate):
       const settings = await repo.getSettings(db);
       await repo.saveSettings(db, { ...settings, split: proposal.split });
       const effects = ["Weekly split updated"];
-      effects.push(...(await replanFromToday(db, `split change: ${proposal.reason}`, today)));
+      effects.push(await replanAfterWrite(db, today, `split change: ${proposal.reason}`, today));
       return { effects };
     }
     case "replan": {
-      const plan = await replanWeek(db, weekStartOf(proposal.weekStart), {
+      const plans = await replanWeeks(db, proposal.weekStart, {
         reason: proposal.reason,
         source: "on_demand",
         today,
         keepBefore: today,
       });
-      return { effects: [`Week ${plan.weekNumber} replanned (v${plan.version})`] };
+      return { effects: [replannedLine(plans)] };
     }
   }
 }
@@ -237,13 +246,11 @@ function recordLabel(metric: RecordMetric, value: number): string {
 async function applyTimeOff(db: Db, entries: TimeOffDraft[], today: IsoDate): Promise<ApplyResult> {
   const saved = await repo.addTimeOff(db, entries);
   const effects = saved.map((t) => `Time off ${t.start} → ${t.end} (${t.kind})`);
-  const thisWeek = weekStartOf(today);
-  for (const weekStart of [thisWeek, addDays(thisWeek, 7)]) {
+  const affected = planWindow(today).find((weekStart) => {
     const weekEnd = addDays(weekStart, 6);
-    if (saved.some((t) => t.start <= weekEnd && t.end >= weekStart)) {
-      effects.push(await replanAfterWrite(db, weekStart, "time off", today));
-    }
-  }
+    return saved.some((t) => t.start <= weekEnd && t.end >= weekStart);
+  });
+  if (affected) effects.push(await replanAfterWrite(db, affected, "time off", today));
   return { effects };
 }
 
@@ -281,7 +288,7 @@ async function applyChangeWeek(
     "chat_change",
   );
   const detail = changes
-    .map((c) => `${WEEKDAY[dates.indexOf(c.date)]} → ${c.after?.title ?? "Rest"}`)
+    .map((c) => `${WEEKDAY[weekdayOf(c.date) - 1]} → ${c.after?.title ?? "Rest"}`)
     .join(", ");
   return { effects: [`Week ${saved.weekNumber} updated (v${saved.version}): ${detail}`] };
 }
@@ -317,100 +324,142 @@ async function applyChangeGoals(
       summary.push(`drop ${old.label}`);
     }
   }
-  effects.push(...(await replanFromToday(db, `goal change: ${summary.join("; ")}`, today)));
+  effects.push(await replanAfterWrite(db, today, `goal change: ${summary.join("; ")}`, today));
   return { effects };
 }
 
 /**
- * Replans the rest of this week; on a Saturday or Sunday the coming week too, since this one is
- * nearly over. Sequential so next week is built on the updated current week.
+ * Replans from the week of `from` through the end of the window, keeping days before today,
+ * after a write that already landed; a coach failure becomes an effect line, not an error.
  */
-async function replanFromToday(db: Db, reason: string, today: IsoDate): Promise<string[]> {
-  const out = [await replanAfterWrite(db, weekStartOf(today), reason, today)];
-  if (weekdayOf(today) >= 6) out.push(await replanAfterWrite(db, addDays(weekStartOf(today), 7), reason, today));
-  return out;
-}
-
-/** Replans after a write that already landed; a coach failure becomes an effect line, not an error. */
-async function replanAfterWrite(db: Db, weekStart: IsoDate, reason: string, today: IsoDate): Promise<string> {
+async function replanAfterWrite(db: Db, from: IsoDate, reason: string, today: IsoDate): Promise<string> {
   try {
-    const plan = await replanWeek(db, weekStart, { reason, source: "on_demand", today, keepBefore: today });
-    return `Week ${plan.weekNumber} replanned (v${plan.version})`;
+    return replannedLine(await replanWeeks(db, from, { reason, source: "on_demand", today, keepBefore: today }));
   } catch (e) {
-    if (e instanceof CoachUnavailableError) return `Couldn't replan week of ${weekStart} yet (${e.message}). Ask me to replan later.`;
+    if (e instanceof CoachUnavailableError) return `Couldn't replan week of ${weekStartOf(from)} yet (${e.message}). Ask me to replan later.`;
     throw e;
   }
 }
 
+/** "Week 11 replanned (v2)" for one week, "Weeks 11–13 replanned" for a block. */
+function replannedLine(plans: WeekPlan[]): string {
+  const [first, last] = [plans[0], plans[plans.length - 1]];
+  if (plans.length === 1) return `Week ${first.weekNumber} replanned (v${first.version})`;
+  // Week numbers restart each quarter, so a block across quarters names its dates instead.
+  const contiguous = last.weekNumber - first.weekNumber === plans.length - 1;
+  return contiguous
+    ? `Weeks ${first.weekNumber}–${last.weekNumber} replanned`
+    : `Weeks of ${first.weekStart} to ${last.weekStart} replanned`;
+}
+
 // ---------------------------------------------------------------- replan
 
+type MergedWeek = Omit<WeekPlanDraft, "sessions"> & { sessions: Array<PlannedSession | PlannedSessionDraft> };
+
+/** A merged draft in the shape validateWeekPlan expects for earlier weeks. */
+function asProjectedPlan(week: MergedWeek, source: PlanSource): WeekPlan {
+  return {
+    ...week,
+    id: `projected:${week.weekStart}`,
+    quarter: trainingQuarterOf(week.weekStart),
+    weekNumber: weekNumberInQuarter(week.weekStart),
+    version: 0,
+    source,
+    createdAt: "",
+    sessions: week.sessions.map((s) =>
+      "id" in s ? s : { ...s, id: `projected:${s.date}:${s.title}`, status: "planned" as const, logId: null },
+    ),
+  };
+}
+
 /**
- * Regenerates one week with the AI coach and saves it as a new version.
+ * Regenerates every week from `from` through `through` (default: the end of the planning window
+ * for `today`, or just `from` when it lies past the window) in one coach call, then saves each week
+ * as a new version, oldest first.
  * Days before `keepBefore` keep their existing sessions (already happened or logged).
  * Sessions that already carry a log are kept too, whatever their date.
+ * Each week is validated against the stored weeks before the block plus the block's earlier drafts.
  */
-export async function replanWeek(
+export async function replanWeeks(
   db: Db,
-  weekStartInput: IsoDate,
-  opts: { reason: string; source: PlanSource; today: IsoDate; keepBefore?: IsoDate },
-): Promise<WeekPlan> {
-  const weekStart = weekStartOf(weekStartInput);
-  const weekEnd = addDays(weekStart, 6);
-  const [context, existing, settings] = await Promise.all([
+  fromInput: IsoDate,
+  opts: { reason: string; source: PlanSource; today: IsoDate; keepBefore?: IsoDate; through?: IsoDate },
+): Promise<WeekPlan[]> {
+  const from = weekStartOf(fromInput);
+  const windowEnd = planWindow(opts.today)[PLAN_HORIZON_WEEKS - 1];
+  const through = weekStartOf(opts.through ?? windowEnd);
+  const last = through > from ? through : from;
+  const weekStarts: IsoDate[] = [];
+  for (let w = from; w <= last; w = addDays(w, 7)) weekStarts.push(w);
+  const blockEnd = addDays(weekStarts[weekStarts.length - 1], 6);
+
+  const [context, existingPlans, settings] = await Promise.all([
     repo.buildCoachContext(db, opts.today),
-    repo.getWeekPlan(db, weekStart),
+    repo.listWeekPlans(db, from, blockEnd),
     repo.getSettings(db),
   ]);
   const { guardrails } = settings;
   const lookback = Math.max(guardrails.deloadEveryWeeks, 1) * 7;
-  const [previousWeeksAsc, lastReview, records, logs, timeOff] = await Promise.all([
-    repo.listWeekPlans(db, addDays(weekStart, -lookback), addDays(weekStart, -1)),
-    repo.reviewWeekAt(db, addDays(weekStart, -7), opts.today),
+  const [storedBeforeAsc, lastReview, records, logs, timeOff] = await Promise.all([
+    repo.listWeekPlans(db, addDays(from, -lookback), addDays(from, -1)),
+    repo.reviewWeekAt(db, addDays(from, -7), opts.today),
     repo.listRecords(db),
-    repo.listLogs(db, addDays(weekStart, -42), weekEnd),
-    repo.listTimeOff(db, addDays(weekStart, -28), addDays(weekEnd, 28)),
+    repo.listLogs(db, addDays(from, -42), blockEnd),
+    repo.listTimeOff(db, addDays(from, -28), addDays(blockEnd, 28)),
   ]);
-  const previousWeeks = [...previousWeeksAsc].reverse();
+  const storedBefore = [...storedBeforeAsc].reverse();
 
-  const kept = (existing?.sessions ?? []).filter((s) => (opts.keepBefore && s.date < opts.keepBefore) || s.logId !== null);
-  const keptDates = new Set(kept.map((s) => s.date));
-  // Past days with nothing planned before (a plan started mid-week) are not "missed": they predate the plan.
-  const beforePlan = (s: PlannedSessionDraft): PlannedSessionDraft =>
-    opts.keepBefore && s.date < opts.keepBefore
-      ? { date: s.date, kind: "rest", title: "Not planned", items: [], note: "Before this plan started.", critical: false }
-      : s;
-  const merge = (draft: WeekPlanDraft): Array<PlannedSession | PlannedSessionDraft> => [
-    ...kept,
-    ...draft.sessions.filter((s) => !keptDates.has(s.date) && s.date >= weekStart && s.date <= weekEnd).map(beforePlan),
-  ];
-  const violationsOf = (draft: WeekPlanDraft): GuardrailViolation[] =>
-    validateWeekPlan({
-      draft: { ...draft, sessions: merge(draft) },
-      previousWeeks,
-      lastReview,
-      records,
-      logs,
-      timeOff,
-      guardrails,
-    }).filter((v) => !(v.date && keptDates.has(v.date)));
+  const weeks = weekStarts.map((weekStart) => {
+    const weekEnd = addDays(weekStart, 6);
+    const existing = existingPlans.find((p) => p.weekStart === weekStart);
+    const kept = (existing?.sessions ?? []).filter((s) => (opts.keepBefore && s.date < opts.keepBefore) || s.logId !== null);
+    const keptDates = new Set(kept.map((s) => s.date));
+    // Past days with nothing planned before (a plan started mid-week) are not "missed": they predate the plan.
+    const beforePlan = (s: PlannedSessionDraft): PlannedSessionDraft =>
+      opts.keepBefore && s.date < opts.keepBefore
+        ? { date: s.date, kind: "rest", title: "Not planned", items: [], note: "Before this plan started.", critical: false }
+        : s;
+    const merge = (draft: WeekPlanDraft): MergedWeek => ({
+      ...draft,
+      sessions: [
+        ...kept,
+        ...draft.sessions.filter((s) => !keptDates.has(s.date) && s.date >= weekStart && s.date <= weekEnd).map(beforePlan),
+      ],
+    });
+    return { weekStart, keptDates, merge };
+  });
 
-  const keepNote = keptDates.size
-    ? ` These days are already fixed and will be kept as they are: ${[...keptDates].sort().join(", ")}.`
-    : "";
+  const violationsOf = (drafts: WeekPlanDraft[]): PlanViolation[] => {
+    const merged = drafts.map((d, k) => weeks[k].merge(d));
+    return merged.flatMap((draft, k) => {
+      const earlierDrafts = merged.slice(0, k).reverse().map((w) => asProjectedPlan(w, opts.source));
+      return validateWeekPlan({
+        draft,
+        previousWeeks: [...earlierDrafts, ...storedBefore],
+        lastReview: k === 0 ? lastReview : null,
+        records,
+        logs,
+        timeOff,
+        guardrails,
+      })
+        .filter((v) => !(v.date && weeks[k].keptDates.has(v.date)))
+        .map((v) => ({ ...v, weekStart: draft.weekStart }));
+    });
+  };
+
+  const keptDates = weeks.flatMap((w) => [...w.keptDates]).sort();
+  const keepNote = keptDates.length ? ` These days are already fixed and will be kept as they are: ${keptDates.join(", ")}.` : "";
   const generated = await callCoach(() =>
-    generateWeekPlan({ weekStart, reason: opts.reason + keepNote, context, validate: violationsOf }),
+    generateWeekPlans({ weekStarts, reason: opts.reason + keepNote, context, validate: violationsOf }),
   );
-  const violations = violationsOf(generated.draft);
-  const flagged = violations.length ? ` (Some limits flagged: ${violations.map((v) => v.message).join("; ")})` : "";
+  const violations = violationsOf(generated.drafts);
 
-  return repo.saveWeekPlan(
-    db,
-    {
-      weekStart,
-      isDeload: generated.draft.isDeload,
-      summary: generated.draft.summary + flagged,
-      sessions: merge(generated.draft),
-    },
-    opts.source,
-  );
+  const saved: WeekPlan[] = [];
+  for (const [k, draft] of generated.drafts.entries()) {
+    const own = violations.filter((v) => v.weekStart === draft.weekStart);
+    const flagged = own.length ? ` (Some limits flagged: ${own.map((v) => v.message).join("; ")})` : "";
+    const merged = weeks[k].merge(draft);
+    saved.push(await repo.saveWeekPlan(db, { ...merged, summary: draft.summary + flagged }, opts.source));
+  }
+  return saved;
 }

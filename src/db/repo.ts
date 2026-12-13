@@ -39,7 +39,7 @@ import type {
   WeightEntry,
   WeightEntryDraft,
 } from "@/domain/types";
-import { addDays, trainingQuarterOf, weekNumberInQuarter, weekStartOf } from "@/lib/dates";
+import { addDays, PLAN_HORIZON_WEEKS, trainingQuarterOf, weekNumberInQuarter, weekStartOf } from "@/lib/dates";
 import { assessGoals, reviewWeek } from "@/lib/plan";
 import type { Db } from "./client";
 import * as t from "./schema";
@@ -292,11 +292,12 @@ const toGoal = (r: GoalRow): Goal => ({
   label: r.label,
   lift: r.lift ?? null,
   raceDistanceMi: r.raceDistanceMi ?? null,
-  baseline: r.baseline,
+  baseline: r.baseline ?? null,
   target: r.target,
   unit: r.unit,
   direction: r.direction,
   status: r.status,
+  result: r.result ?? null,
   createdAt: iso(r.createdAt),
 });
 
@@ -393,6 +394,18 @@ export async function dropGoal(db: Db, goalId: string, reason: string): Promise<
   await recordGoalChange(db, { goalId, op: "drop", before: draftOf(old), after: null, reason });
 }
 
+/** Closes a goal with its final value: achieved if it reached the target, else missed. */
+export async function closeGoal(db: Db, goalId: string, result: number): Promise<Goal> {
+  const goal = await requireGoal(db, goalId);
+  const reached = goal.direction === "up" ? result >= goal.target : result <= goal.target;
+  const [row] = await db
+    .update(t.goals)
+    .set({ status: reached ? "achieved" : "missed", result })
+    .where(eq(t.goals.id, goalId))
+    .returning();
+  return toGoal(row);
+}
+
 // ---------------------------------------------------------------- records, weight, time off
 
 type RecordRow = typeof t.personalRecords.$inferSelect;
@@ -477,7 +490,7 @@ export async function reviewWeekAt(db: Db, weekStart: IsoDate, today: IsoDate): 
 /** Everything the coach needs for one turn, including goal assessments and last week's review. */
 export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachContext> {
   const weekStart = weekStartOf(today);
-  const [settings, goals, goalChanges, records, recentLogs, weights, timeOff, currentWeek, upcomingWeek, lastWeekReview] = await Promise.all([
+  const [settings, goals, goalChanges, records, recentLogs, weights, timeOff, currentWeek, upcomingWeeks, lastWeekReview] = await Promise.all([
     getSettings(db),
     listGoals(db),
     listGoalChanges(db, { limit: 20 }),
@@ -486,7 +499,7 @@ export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachCo
     listWeights(db, addDays(today, -84), today),
     listTimeOff(db, addDays(today, -28), addDays(today, 180)),
     getWeekPlan(db, weekStart),
-    getWeekPlan(db, addDays(weekStart, 7)),
+    listWeekPlans(db, addDays(weekStart, 7), addDays(weekStart, 7 * (PLAN_HORIZON_WEEKS - 1))),
     reviewWeekAt(db, addDays(weekStart, -7), today),
   ]);
   const assessments = assessGoals({ goals, records, logs: recentLogs, weights, timeOff, guardrails: settings.guardrails, today });
@@ -499,7 +512,7 @@ export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachCo
     goalChanges,
     assessments,
     currentWeek,
-    upcomingWeek,
+    upcomingWeeks,
     lastWeekReview,
     recentLogs,
     records,

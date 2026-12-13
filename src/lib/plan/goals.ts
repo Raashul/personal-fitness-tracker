@@ -25,12 +25,12 @@ const RACE_RECORDS: Array<{ metric: RecordMetric; distanceMi: number }> = [
 
 const round = (x: number, places: number) => Math.round(x * 10 ** places) / 10 ** places;
 
-export function weekFullyOff(monday: IsoDate, timeOff: TimeOff[]): boolean {
-  return weekDates(monday).every((d) => timeOff.some((t) => t.start <= d && d <= t.end));
+export function weekFullyOff(weekStart: IsoDate, timeOff: TimeOff[]): boolean {
+  return weekDates(weekStart).every((d) => timeOff.some((t) => t.start <= d && d <= t.end));
 }
 
 /**
- * Training weeks left for a goal: Mondays from the week after `today` through the quarter's
+ * Training weeks left for a goal: weeks from the one after `today` through the quarter's
  * last training week (ramp-in weeks before the quarter count: they still build toward it),
  * minus weeks fully covered by time off, minus one expected deload per deloadEveryWeeks weeks.
  */
@@ -38,8 +38,8 @@ export function trainingWeeksRemaining(quarter: QuarterId, today: IsoDate, timeO
   const last = quarterWeeks(quarter).at(-1);
   if (!last) return 0;
   let weeks = 0;
-  for (let monday = addDays(weekStartOf(today), 7); monday <= last; monday = addDays(monday, 7)) {
-    if (!weekFullyOff(monday, timeOff)) weeks++;
+  for (let w = addDays(weekStartOf(today), 7); w <= last; w = addDays(w, 7)) {
+    if (!weekFullyOff(w, timeOff)) weeks++;
   }
   const deloads = deloadEveryWeeks > 0 ? Math.floor(weeks / deloadEveryWeeks) : 0;
   return weeks - deloads;

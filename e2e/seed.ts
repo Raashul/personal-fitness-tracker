@@ -9,6 +9,8 @@ import {
   currentWeekSessions,
   e2eToday,
   LAST_WEEK_SUMMARY,
+  NEXT_WEEK_SUMMARY,
+  nextWeekSessions,
   seededGoals,
   seededLogs,
   seededRecords,
@@ -22,15 +24,20 @@ async function main() {
   if (!process.env.APP_TIMEZONE) throw new Error("APP_TIMEZONE must be set (it is stored in settings on first read)");
   const db = await createDb();
   const today = e2eToday();
-  const monday = weekStartOf(today);
+  const weekStart = weekStartOf(today);
 
   await repo.getSettings(db); // stores the defaults, timezone from APP_TIMEZONE
   await repo.saveWeekPlan(
     db,
-    { weekStart: addDays(monday, -7), isDeload: false, summary: LAST_WEEK_SUMMARY, sessions: weekSessions(addDays(monday, -7)) },
+    { weekStart: addDays(weekStart, -7), isDeload: false, summary: LAST_WEEK_SUMMARY, sessions: weekSessions(addDays(weekStart, -7)) },
     "initial",
   );
-  await repo.saveWeekPlan(db, { weekStart: monday, isDeload: false, summary: THIS_WEEK_SUMMARY, sessions: currentWeekSessions(today) }, "initial");
+  await repo.saveWeekPlan(db, { weekStart: weekStart, isDeload: false, summary: THIS_WEEK_SUMMARY, sessions: currentWeekSessions(today) }, "initial");
+  await repo.saveWeekPlan(
+    db,
+    { weekStart: addDays(weekStart, 7), isDeload: false, summary: NEXT_WEEK_SUMMARY, sessions: nextWeekSessions(addDays(weekStart, 7)) },
+    "initial",
+  );
   for (const log of seededLogs(today)) await repo.addLog(db, log);
   for (const w of seededWeights(today)) await repo.upsertWeight(db, w);
   await repo.addRecords(db, seededRecords(today));
