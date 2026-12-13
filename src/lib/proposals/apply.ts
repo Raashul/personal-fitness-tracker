@@ -19,7 +19,7 @@ import type {
 } from "@/domain/types";
 import type { Db } from "@/db/client";
 import * as repo from "@/db/repo";
-import { addDays, weekDates, weekdayOf, weekStartOf } from "@/lib/dates";
+import { addDays, daysBetween, weekDates, weekdayOf, weekStartOf } from "@/lib/dates";
 import { estimate1RM, validateWeekPlan } from "@/lib/plan";
 import { generateWeekPlan } from "@/lib/ai";
 import { ApplyError, callCoach, CoachUnavailableError } from "./errors";
@@ -281,7 +281,7 @@ async function applyChangeWeek(
     "chat_change",
   );
   const detail = changes
-    .map((c) => `${WEEKDAY[dates.indexOf(c.date)]} → ${c.after?.title ?? "Rest"}`)
+    .map((c) => `${WEEKDAY[weekdayOf(c.date) - 1]} → ${c.after?.title ?? "Rest"}`)
     .join(", ");
   return { effects: [`Week ${saved.weekNumber} updated (v${saved.version}): ${detail}`] };
 }
@@ -322,12 +322,12 @@ async function applyChangeGoals(
 }
 
 /**
- * Replans the rest of this week; on a Saturday or Sunday the coming week too, since this one is
+ * Replans the rest of this week; on a Friday or Saturday the coming week too, since this one is
  * nearly over. Sequential so next week is built on the updated current week.
  */
 async function replanFromToday(db: Db, reason: string, today: IsoDate): Promise<string[]> {
   const out = [await replanAfterWrite(db, weekStartOf(today), reason, today)];
-  if (weekdayOf(today) >= 6) out.push(await replanAfterWrite(db, addDays(weekStartOf(today), 7), reason, today));
+  if (daysBetween(weekStartOf(today), today) >= 5) out.push(await replanAfterWrite(db, addDays(weekStartOf(today), 7), reason, today));
   return out;
 }
 

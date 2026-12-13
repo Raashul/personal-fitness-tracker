@@ -40,7 +40,8 @@ export const GoalDraft = z.object({
   label: z.string().min(1), // "Bench 1RM", "Half marathon"
   lift: LiftKey.nullable(), // set only for lift_1rm
   raceDistanceMi: z.number().positive().nullable(), // set only for race_time and pace
-  baseline: z.number(), // value at the start of the quarter (or when the goal was set)
+  /** Value at the start of the quarter (or when the goal was set); null when unknown, as for goals entered after the fact. */
+  baseline: z.number().nullable(),
   target: z.number(),
   unit: GoalUnit,
   /** "up" = higher is better (lifts, reps, distance); "down" = lower is better (time, pace, cutting weight). */
@@ -48,12 +49,15 @@ export const GoalDraft = z.object({
 });
 export type GoalDraft = z.infer<typeof GoalDraft>;
 
-export const GoalStatus = z.enum(["active", "replaced", "achieved", "dropped"]);
+/** achieved / missed close a goal at the end of its quarter, with its result. */
+export const GoalStatus = z.enum(["active", "replaced", "achieved", "missed", "dropped"]);
 export type GoalStatus = z.infer<typeof GoalStatus>;
 
 export const Goal = GoalDraft.extend({
   id: z.string(),
   status: GoalStatus,
+  /** Final value; set when the goal is closed as achieved or missed. */
+  result: z.number().nullable(),
   createdAt: z.string(), // ISO timestamp
 });
 export type Goal = z.infer<typeof Goal>;
@@ -160,11 +164,11 @@ export const PlanSource = z.enum(["initial", "weekly", "on_demand", "chat_change
 export type PlanSource = z.infer<typeof PlanSource>;
 
 export const WeekPlanDraft = z.object({
-  weekStart: IsoDate, // Monday
+  weekStart: IsoDate, // Sunday
   isDeload: z.boolean(),
   /** Coach note at the top of the week: what changed and why. */
   summary: z.string(),
-  sessions: z.array(PlannedSessionDraft), // 7 entries, Mon..Sun, rest days included
+  sessions: z.array(PlannedSessionDraft), // 7 entries, Sun..Sat, rest days included
 });
 export type WeekPlanDraft = z.infer<typeof WeekPlanDraft>;
 

@@ -1,4 +1,4 @@
-// Sunday-night replan of next week. Vercel Cron calls GET with "Authorization: Bearer $CRON_SECRET".
+// Saturday-night replan of next week. Vercel Cron calls GET with "Authorization: Bearer $CRON_SECRET".
 import type { CronWeeklyResponse } from "@/domain/api";
 import { getDb } from "@/db/client";
 import { addDays, weekStartOf } from "@/lib/dates";

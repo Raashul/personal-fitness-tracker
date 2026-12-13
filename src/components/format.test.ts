@@ -164,20 +164,23 @@ describe("goalProgress", () => {
     expect(goalProgress(6600, 6300, 6450)).toBeCloseTo(0.5);
     expect(goalProgress(190, 180, 195)).toBe(0);
   });
+  it("is 0 when the baseline is unknown", () => {
+    expect(goalProgress(null, 200, 195)).toBe(0);
+  });
 });
 
 describe("weeklySeries", () => {
-  const weeks = ["2026-12-07", "2026-12-14"];
+  const weeks = ["2026-12-06", "2026-12-13"];
   const entries = [
-    { date: "2026-12-08", v: 3 },
-    { date: "2026-12-10", v: 5 },
-    { date: "2026-12-15", v: 4 },
+    { date: "2026-12-07", v: 3 },
+    { date: "2026-12-09", v: 5 },
+    { date: "2026-12-14", v: 4 },
   ];
   it("max per week", () => {
     expect(weeklySeries(entries, weeks, (e) => e.v, "max").map((p) => p.value)).toEqual([5, 4]);
   });
   it("sum per week, null for empty weeks", () => {
-    expect(weeklySeries(entries, [...weeks, "2026-12-21"], (e) => e.v, "sum").map((p) => p.value)).toEqual([
+    expect(weeklySeries(entries, [...weeks, "2026-12-20"], (e) => e.v, "sum").map((p) => p.value)).toEqual([
       8,
       4,
       null,

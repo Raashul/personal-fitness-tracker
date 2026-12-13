@@ -52,7 +52,7 @@ export function session(date: IsoDate, kind: SessionKind, items: PlannedItem[] =
   };
 }
 
-/** A week: overrides by weekday index (0 = Mon); every other day is Rest. */
+/** A week: overrides by day index (0 = the Sunday it starts on); every other day is Rest. */
 export function week(weekStart: IsoDate, days: Record<number, { kind: SessionKind; items?: PlannedItem[] }>, extra: Partial<WeekPlan> = {}): WeekPlan {
   return {
     id: `w-${weekStart}`,
@@ -115,6 +115,7 @@ export function goal(over: Partial<Goal> & Pick<Goal, "kind" | "target">): Goal 
     unit: "lb",
     direction: "up",
     status: "active",
+    result: null,
     createdAt: "2026-12-01T00:00:00Z",
     ...over,
   };

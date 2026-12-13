@@ -41,6 +41,11 @@ export interface CronWeeklyResponse {
 }
 
 /** Error body for any non-2xx response. */
+/** POST /api/transcribe: the voice recording's transcript. */
+export interface TranscribeResponse {
+  text: string;
+}
+
 export interface ApiError {
   error: string;
 }

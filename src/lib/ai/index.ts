@@ -211,7 +211,7 @@ function planRequest(weekStart: IsoDate, reason: string, ctx: CoachContext): str
     ? `The CURRENT WEEK PLAN in the context (week of ${ctx.currentWeek.weekStart}) is the latest plan; use it with the logs and the review as the baseline.`
     : "There is no previous plan; start conservatively from the current bests.";
   return [
-    `Build the plan for the week of ${weekStart} (Monday) to ${addDays(weekStart, 6)} (Sunday).`,
+    `Build the plan for the week of ${weekStart} (Sunday) to ${addDays(weekStart, 6)} (Saturday).`,
     `Reason for this plan: ${reason}`,
     `Training quarter ${quarter}, week ${weekNumberInQuarter(weekStart)} of ${quarterWeeks(quarter).length}.`,
     "",

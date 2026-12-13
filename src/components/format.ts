@@ -253,10 +253,10 @@ export function isoDateInZone(timestamp: string, timezone: string): IsoDate {
 
 /** "Q1 · Week 3 of 13" for the training week containing today. */
 export function quarterChip(today: IsoDate): string {
-  const monday = weekStartOf(today);
-  const q = trainingQuarterOf(monday);
+  const weekStart = weekStartOf(today);
+  const q = trainingQuarterOf(weekStart);
   const total = quarterWeeks(q).length;
-  return `${q.slice(5)} · Week ${weekNumberInQuarter(monday)} of ${total}`;
+  return `${q.slice(5)} · Week ${weekNumberInQuarter(weekStart)} of ${total}`;
 }
 
 // ---------------------------------------------------------------- week status
@@ -294,8 +294,8 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
 // ---------------------------------------------------------------- goals
 
 /** Share of the way from baseline to target, clamped to [0, 1]. Works for both directions. */
-export function goalProgress(baseline: number, target: number, current: number | null): number {
-  if (current === null) return 0;
+export function goalProgress(baseline: number | null, target: number, current: number | null): number {
+  if (current === null || baseline === null) return 0;
   const span = target - baseline;
   if (span === 0) return current === target ? 1 : 0;
   return Math.min(1, Math.max(0, (current - baseline) / span));

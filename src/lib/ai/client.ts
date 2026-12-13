@@ -17,7 +17,7 @@ export interface CoachClient {
 }
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api"; // the SDK appends /v1/messages
-const DEFAULT_MODEL = "anthropic/claude-haiku-5.5"; // cheap while testing; override with OPENROUTER_MODEL
+const DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"; // override with OPENROUTER_MODEL
 
 let injected: CoachClient | null = null;
 let real: CoachClient | null = null;

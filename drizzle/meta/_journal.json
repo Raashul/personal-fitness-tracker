@@ -8,6 +8,20 @@
       "when": 1797100762210,
       "tag": "0000_salty_viper",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797148592724,
+      "tag": "0001_special_prodigy",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797148603260,
+      "tag": "0002_sunday_week_start",
+      "breakpoints": true
     }
   ]
 }

@@ -58,14 +58,14 @@ function referenceWeek(previous: WeekPlan[], has: (w: WeekPlan) => boolean): Wee
 function checkShape(draft: WeekPlanDraft): GuardrailViolation[] {
   const out: GuardrailViolation[] = [];
   const expected = weekDates(draft.weekStart);
-  if (weekdayOf(draft.weekStart) !== 1) {
-    out.push({ code: "shape", date: draft.weekStart, message: `weekStart ${draft.weekStart} is not a Monday.` });
+  if (weekdayOf(draft.weekStart) !== 7) {
+    out.push({ code: "shape", date: draft.weekStart, message: `weekStart ${draft.weekStart} is not a Sunday.` });
   }
   if (draft.sessions.length !== 7) {
     out.push({
       code: "shape",
       date: null,
-      message: `Plan has ${draft.sessions.length} sessions; need exactly 7 (Mon..Sun, rest days included).`,
+      message: `Plan has ${draft.sessions.length} sessions; need exactly 7 (Sun..Sat, rest days included).`,
     });
   }
   const seen = new Set<IsoDate>();

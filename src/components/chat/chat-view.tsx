@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatRequest, ChatResponse } from "@/domain/api";
 import type { ChatMessage } from "@/domain/types";
-import { MicIcon, SendIcon } from "../icons";
+import { CheckIcon, MicIcon, SendIcon, XIcon } from "../icons";
 import { ProposalCard } from "./proposal-card";
 import type { ProposalLookups } from "./proposal-bodies";
 import { readError } from "./read-error";
-import { useSpeech } from "./use-speech";
+import { useVoice } from "./use-voice";
+import { Elapsed, VoiceLevel } from "./voice-level";
 
 type LocalMessage = ChatMessage & { failed?: string };
 
@@ -48,7 +49,10 @@ export function ChatView({
   const firstScroll = useRef(true);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end", behavior: firstScroll.current ? "auto" : "smooth" });
+    endRef.current?.scrollIntoView({
+      block: "end",
+      behavior: firstScroll.current ? "auto" : "smooth",
+    });
     firstScroll.current = false;
   }, [messages.length, sending]);
 
@@ -56,10 +60,33 @@ export function ChatView({
     if (prefill) focusInput(inputRef.current);
   }, [prefill]);
 
-  const appendDictation = useCallback((text: string) => {
+  // The transcript goes in the box to review or edit; Enter (or Send) sends it.
+  const addTranscript = useCallback((text: string) => {
     setInput((prev) => (prev.trim() ? `${prev.trimEnd()} ${text}` : text));
+    requestAnimationFrame(() => {
+      resize(inputRef.current);
+      focusInput(inputRef.current);
+    });
   }, []);
-  const speech = useSpeech(appendDictation);
+  const voice = useVoice(addTranscript);
+  const voiceActive = voice.phase !== "idle";
+  const { phase: voicePhase, accept: acceptVoice, cancel: cancelVoice } = voice;
+
+  // While recording: Enter accepts, Escape cancels.
+  useEffect(() => {
+    if (voicePhase === "idle") return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancelVoice();
+      } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (voicePhase === "recording") void acceptVoice();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [voicePhase, acceptVoice, cancelVoice]);
 
   async function send(text: string, retryId?: string) {
     const trimmed = text.trim();
@@ -94,7 +121,9 @@ export function ChatView({
       if (!res.ok) throw new Error(await readError(res));
       const data = (await res.json()) as ChatResponse;
       // The server dismisses older pending cards of the same type when a new one arrives; mirror that here.
-      const newTypes = new Set(data.messages.flatMap((x) => (x.proposalStatus === "pending" && x.proposal ? [x.proposal.type] : [])));
+      const newTypes = new Set(
+        data.messages.flatMap((x) => (x.proposalStatus === "pending" && x.proposal ? [x.proposal.type] : [])),
+      );
       setMessages((m) => [
         ...m
           .filter((x) => x.id !== id)
@@ -150,13 +179,7 @@ export function ChatView({
               <div key={m.id} className="flex flex-col">
                 {m.text ? <CoachText text={m.text} /> : null}
                 {m.proposal ? (
-                  <ProposalCard
-                    message={m}
-                    proposal={m.proposal}
-                    lookups={lookups}
-                    onResolved={onResolved}
-                    onFix={onFix}
-                  />
+                  <ProposalCard message={m} proposal={m.proposal} lookups={lookups} onResolved={onResolved} onFix={onFix} />
                 ) : null}
               </div>
             ),
@@ -170,50 +193,109 @@ export function ChatView({
         onSubmit={onSubmit}
         className="sticky bottom-[calc(var(--tabbar-h)+var(--safe-bottom))] z-10 border-t border-line bg-bg/95 px-3 py-2.5 backdrop-blur"
       >
-        <div className="flex items-end gap-2 rounded-3xl border border-line bg-surface py-1.5 pl-4 pr-1.5 focus-within:border-accent-line">
-          <label htmlFor="chat-input" className="sr-only">
-            Message the coach
-          </label>
-          <textarea
-            id="chat-input"
-            ref={inputRef}
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              resize(e.target);
-            }}
-            onKeyDown={onKeyDown}
-            placeholder={hint ?? DEFAULT_PLACEHOLDER}
-            rows={1}
-            enterKeyHint="send"
-            autoComplete="off"
-            className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 text-ink placeholder:text-label focus:outline-none"
-          />
-          {speech.supported ? (
+        {voice.error ? (
+          <p role="alert" className="flex items-start gap-3 px-2 pb-2 text-sm text-warn">
+            <span className="flex-1">{voice.error.message}</span>
+            {voice.error.canRetry ? (
+              <button
+                type="button"
+                onClick={voice.retry}
+                className="shrink-0 font-medium text-ink underline-offset-4 hover:underline"
+              >
+                Retry
+              </button>
+            ) : null}
+            <button type="button" onClick={voice.clearError} className="shrink-0 text-muted underline-offset-4 hover:underline">
+              Dismiss
+            </button>
+          </p>
+        ) : null}
+        {voiceActive ? (
+          <div
+            role="group"
+            aria-label="Voice input"
+            className="flex items-center gap-2 rounded-3xl border border-accent-line bg-surface p-1.5"
+          >
             <button
               type="button"
-              onClick={speech.listening ? speech.stop : speech.start}
-              aria-label={speech.listening ? "Stop dictation" : "Dictate"}
-              aria-pressed={speech.listening}
-              className={`flex size-11 shrink-0 items-center justify-center rounded-full ${
-                speech.listening ? "bg-warn-surface text-warn" : "text-muted hover:text-ink"
-              }`}
+              onClick={cancelVoice}
+              aria-label="Cancel voice input"
+              title="Cancel (Esc)"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-line hover:text-ink"
             >
-              <MicIcon width={20} height={20} />
+              <XIcon width={20} height={20} />
             </button>
-          ) : null}
-          <button
-            type="submit"
-            aria-label="Send"
-            disabled={!input.trim() || sending}
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-opacity disabled:opacity-30"
-          >
-            <SendIcon width={20} height={20} strokeWidth={2.2} />
-          </button>
-        </div>
+            {voice.phase === "recording" ? (
+              <>
+                <VoiceLevel analyser={voice.analyser} />
+                <Elapsed startedAt={voice.startedAt} />
+              </>
+            ) : (
+              <p role="status" className="flex flex-1 items-center justify-center gap-2 text-sm text-muted">
+                {voice.phase === "transcribing" ? <Spinner /> : null}
+                {voice.phase === "transcribing" ? "Transcribing…" : "Waiting for the microphone…"}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void voice.accept()}
+              disabled={voice.phase !== "recording"}
+              aria-label="Use what I said"
+              title="Done (Enter)"
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent disabled:opacity-40"
+            >
+              <CheckIcon width={20} height={20} strokeWidth={2.4} />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-end gap-2 rounded-3xl border border-line bg-surface py-1.5 pl-4 pr-1.5 focus-within:border-accent-line">
+            <label htmlFor="chat-input" className="sr-only">
+              Message the coach
+            </label>
+            <textarea
+              id="chat-input"
+              ref={inputRef}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                resize(e.target);
+              }}
+              onKeyDown={onKeyDown}
+              placeholder={hint ?? DEFAULT_PLACEHOLDER}
+              rows={1}
+              enterKeyHint="send"
+              autoComplete="off"
+              className="max-h-40 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 text-ink placeholder:text-label focus:outline-none"
+            />
+            {voice.supported ? (
+              <button
+                type="button"
+                onClick={() => void voice.start()}
+                disabled={sending}
+                aria-label="Dictate"
+                title="Talk instead of typing"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:text-ink disabled:opacity-30"
+              >
+                <MicIcon width={20} height={20} />
+              </button>
+            ) : null}
+            <button
+              type="submit"
+              aria-label="Send"
+              disabled={!input.trim() || sending}
+              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-opacity disabled:opacity-30"
+            >
+              <SendIcon width={20} height={20} strokeWidth={2.2} />
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
+}
+
+function Spinner() {
+  return <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-line border-t-ink" />;
 }
 
 function focusInput(el: HTMLTextAreaElement | null) {
@@ -233,15 +315,7 @@ function CoachText({ text }: { text: string }) {
   return <p className="max-w-[92%] whitespace-pre-wrap text-[15px] leading-relaxed text-ink">{text}</p>;
 }
 
-function UserBubble({
-  message,
-  onRetry,
-  retryDisabled,
-}: {
-  message: LocalMessage;
-  onRetry: () => void;
-  retryDisabled: boolean;
-}) {
+function UserBubble({ message, onRetry, retryDisabled }: { message: LocalMessage; onRetry: () => void; retryDisabled: boolean }) {
   return (
     <div className="flex flex-col items-end gap-1">
       <p

@@ -11,8 +11,8 @@ import { applyProposal, replanWeek } from "./apply";
 import { ApplyError, CoachUnavailableError } from "./errors";
 
 const generate = vi.mocked(generateWeekPlan);
-const WEEK = "2027-01-04"; // Mon, week 1 of 2027-Q1
-const NEXT = "2027-01-11";
+const WEEK = "2027-01-03"; // Sun, week 1 of 2027-Q1
+const NEXT = "2027-01-10";
 
 let db: Db;
 beforeEach(async () => {
@@ -66,7 +66,7 @@ const benchLog = (date: string, sets: Array<[number, number]>, plannedSessionId:
 describe("log_session", () => {
   it("adds the log, marks the planned session done in a new version, and records an estimated PR", async () => {
     const v1 = await repo.saveWeekPlan(db, week(WEEK), "initial");
-    await repo.addRecords(db, [{ metric: "bench_1rm", value: 200, date: "2026-12-01", source: "entered" }]);
+    await repo.addRecords(db, [{ metric: "bench_1rm", value: 200, date: "2026-11-30", source: "entered" }]);
 
     const { effects } = await applyProposal(db, { type: "log_session", log: benchLog(WEEK, [[185, 5], [185, 5], [185, 5]]) }, WEEK);
 
@@ -84,14 +84,14 @@ describe("log_session", () => {
 
   it("marks partial when a planned lift is missing, and does not add a record that isn't better", async () => {
     const v1 = await repo.saveWeekPlan(db, week(WEEK), "initial");
-    await repo.addRecords(db, [{ metric: "longest_run_mi", value: 10, date: "2026-12-01", source: "entered" }]);
+    await repo.addRecords(db, [{ metric: "longest_run_mi", value: 10, date: "2026-11-30", source: "entered" }]);
     const sunday = v1.sessions[6];
     await applyProposal(
       db,
       {
         type: "log_session",
         log: {
-          date: "2027-01-09", // Saturday: the id wins over the date
+          date: "2027-01-08", // Friday: the id wins over the date
           plannedSessionId: sunday.id,
           title: "Long run",
           items: [{ type: "run", runType: "long", distanceMi: 4, durationSec: 2400, detail: null }],
@@ -99,7 +99,7 @@ describe("log_session", () => {
           rawText: "cut it short",
         },
       },
-      "2027-01-09",
+      "2027-01-08",
     );
     const v2 = await repo.getWeekPlan(db, WEEK);
     expect(v2?.sessions[6].status).toBe("partial");
@@ -129,8 +129,8 @@ describe("change_week", () => {
         type: "change_week",
         weekStart: WEEK,
         changes: [
-          { date: "2027-01-04", before: chest("2027-01-04"), after: null },
-          { date: "2027-01-05", before: rest("2027-01-05"), after: chest("2027-01-05") },
+          { date: "2027-01-03", before: chest("2027-01-03"), after: null },
+          { date: "2027-01-04", before: rest("2027-01-04"), after: chest("2027-01-04") },
         ],
         concern: null,
       },
@@ -140,7 +140,7 @@ describe("change_week", () => {
     expect(v2).toMatchObject({ version: 2, source: "chat_change", summary: "Base week" });
     expect(v2?.sessions.map((s) => s.title)).toEqual(["Rest", "Chest + Tri", "Rest", "Rest", "Rest", "Rest", "Run · Long"]);
     expect(v2?.sessions[6].id).toBe(v1.sessions[6].id);
-    expect(effects).toEqual(["Week 1 updated (v2): Mon → Rest, Tue → Chest + Tri"]);
+    expect(effects).toEqual(["Week 1 updated (v2): Sun → Rest, Mon → Chest + Tri"]);
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -181,7 +181,7 @@ describe("change_goals and replanning", () => {
     const { effects } = await applyProposal(
       db,
       { type: "change_goals", changes: [{ op: "update", goalId: g.id, goal: { ...goal, target: 225 }, reason: "shoulder" }] },
-      "2027-01-06", // Wednesday
+      "2027-01-05", // Tuesday
     );
 
     expect(effects).toEqual(["Updated goal: Bench 1RM 235 → 225 lb", "Week 1 replanned (v2)"]);
@@ -202,7 +202,7 @@ describe("change_goals and replanning", () => {
       violations: [],
       attempts: 1,
     }));
-    const plan = await replanWeek(db, WEEK, { reason: "first plan", source: "on_demand", today: "2027-01-06", keepBefore: "2027-01-06" });
+    const plan = await replanWeek(db, WEEK, { reason: "first plan", source: "on_demand", today: "2027-01-05", keepBefore: "2027-01-05" });
     expect(plan.sessions.slice(0, 2).map((s) => [s.title, s.kind])).toEqual([
       ["Not planned", "rest"],
       ["Not planned", "rest"],
@@ -210,13 +210,13 @@ describe("change_goals and replanning", () => {
     expect(plan.sessions[2].title).toBe("Chest + Tri"); // today on is planned
   });
 
-  it("a goal change on a Sunday also plans the coming week", async () => {
+  it("a goal change on a Saturday also plans the coming week", async () => {
     generate.mockImplementation(async ({ weekStart }) => ({
       draft: { ...week(weekStart), sessions: weekDates(weekStart).map(rest) },
       violations: [],
       attempts: 1,
     }));
-    const { effects } = await applyProposal(db, { type: "change_goals", changes: [{ op: "add", goalId: null, goal, reason: "Q1" }] }, "2027-01-10");
+    const { effects } = await applyProposal(db, { type: "change_goals", changes: [{ op: "add", goalId: null, goal, reason: "Q1" }] }, "2027-01-09");
     expect(generate.mock.calls.map((c) => c[0].weekStart)).toEqual([WEEK, NEXT]);
     expect(effects).toEqual(["Added goal: Bench 1RM 235 lb", "Week 1 replanned (v1)", "Week 2 replanned (v1)"]);
   });
@@ -227,7 +227,7 @@ describe("change_goals and replanning", () => {
       violations: [],
       attempts: 3,
     });
-    const plan = await replanWeek(db, NEXT, { reason: "weekly review", source: "weekly", today: "2027-01-10" });
+    const plan = await replanWeek(db, NEXT, { reason: "weekly review", source: "weekly", today: "2027-01-09" });
     expect(plan.source).toBe("weekly");
     expect(plan.summary).toMatch(/^Next week \(Some limits flagged: Plan has 6 sessions/);
   });

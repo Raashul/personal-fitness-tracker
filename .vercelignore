@@ -1,0 +1,13 @@
+# Kept out of `vercel deploy` uploads (the CLI does not read .gitignore).
+.env*
+!.env.example
+.data/
+backups/
+.claude/
+.next/
+node_modules/
+e2e/.tmp/
+e2e/.results/
+e2e/.report/
+playwright/.cache/
+*.tsbuildinfo

@@ -45,7 +45,7 @@ const DESCRIPTIONS: Record<ProposalType, string> = {
   update_split:
     "Propose a new weekly split: exactly 7 days, weekday 1 = Monday .. 7 = Sunday, each with kind and title. reason = the user's words.",
   replan:
-    "Propose regenerating a week's plan from scratch (weekStart = that Monday), e.g. after a big change or when the user asks for a fresh plan. reason = short plain description.",
+    "Propose regenerating a week's plan from scratch (weekStart = the Sunday that starts that week), e.g. after a big change or when the user asks for a fresh plan. reason = short plain description.",
 };
 
 export interface ProposalTool {
@@ -94,7 +94,7 @@ const weekPlanSchema = objectSchema(WeekPlanDraft);
 export const SUBMIT_WEEK_PLAN_TOOL: ToolParam = {
   name: SUBMIT_WEEK_PLAN,
   description:
-    "Submit the complete plan for the week: exactly 7 sessions, Monday to Sunday, one per date, rest days included (kind rest, items []).",
+    "Submit the complete plan for the week: exactly 7 sessions, Sunday to Saturday, one per date, rest days included (kind rest, items []).",
   input_schema: { ...weekPlanSchema, type: "object" },
 };
 

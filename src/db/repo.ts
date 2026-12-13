@@ -292,11 +292,12 @@ const toGoal = (r: GoalRow): Goal => ({
   label: r.label,
   lift: r.lift ?? null,
   raceDistanceMi: r.raceDistanceMi ?? null,
-  baseline: r.baseline,
+  baseline: r.baseline ?? null,
   target: r.target,
   unit: r.unit,
   direction: r.direction,
   status: r.status,
+  result: r.result ?? null,
   createdAt: iso(r.createdAt),
 });
 
@@ -391,6 +392,18 @@ export async function dropGoal(db: Db, goalId: string, reason: string): Promise<
   const old = await requireGoal(db, goalId);
   await db.update(t.goals).set({ status: "dropped" }).where(eq(t.goals.id, goalId));
   await recordGoalChange(db, { goalId, op: "drop", before: draftOf(old), after: null, reason });
+}
+
+/** Closes a goal with its final value: achieved if it reached the target, else missed. */
+export async function closeGoal(db: Db, goalId: string, result: number): Promise<Goal> {
+  const goal = await requireGoal(db, goalId);
+  const reached = goal.direction === "up" ? result >= goal.target : result <= goal.target;
+  const [row] = await db
+    .update(t.goals)
+    .set({ status: reached ? "achieved" : "missed", result })
+    .where(eq(t.goals.id, goalId))
+    .returning();
+  return toGoal(row);
 }
 
 // ---------------------------------------------------------------- records, weight, time off

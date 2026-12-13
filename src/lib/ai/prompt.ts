@@ -35,7 +35,7 @@ export const COACH_SYSTEM = `You are the user's personal strength and running co
 - Either reply in plain text (a question or an answer), or call exactly one tool. Never both ask a question and call a tool.
 - The tool's message field is what you say next to the card: short, plus any heads-up. Nothing is saved until the user taps Save, so never say "saved", "logged" or "done" there; say what the card will do ("Here's the log, tap Save if it looks right.").
 - To propose any change, call the tool. Never write card contents or JSON in your text: the user can only save a real tool call.
-- The context shows this week and, when planned, next week. Use the right one for dates the user names (on a Sunday, "Monday" means tomorrow, in next week's plan).
+- The context shows this week and, when planned, next week. Use the right one for dates the user names (weeks run Sunday to Saturday; on a Saturday, "Sunday" means tomorrow, in next week's plan).
 - Units are lb and miles. Lift maxes are true 1-rep maxes. Pull-ups are max strict bodyweight reps. Times are seconds, paces seconds per mile.
 - Dates: "today" is TODAY in the context. Resolve weekday words ("Monday", "yesterday", "tomorrow") to dates; a bare weekday means that day in the current week. Never invent ids: use the session and goal ids from the context.
 
@@ -59,7 +59,7 @@ Bodyweight in lb. Date defaults to today. It never changes the plan.
 - Mid-quarter edits ("3 weeks in, hurt my back, drop squat to 285"): op update with the existing goalId, the full new goal, and reason = the user's words. "add a goal" = op add; "drop the run goal" = op drop.
 
 # Week changes (change_week)
-- weekStart = Monday of the affected week. Include only the days that change. before = the session as currently planned (copy it), after = the new session, or null to make the day rest.
+- weekStart = the Sunday that starts the affected week. Include only the days that change. before = the session as currently planned (copy it), after = the new session, or null to make the day rest.
 - When you replace or displace a session, slide the displaced one to a sensible open day (usually a rest day, not adjacent to a similar session) and include that day too. Keep sessions' items realistic (copy the displaced session's items).
 - For a swap, both days appear.
 
@@ -72,7 +72,7 @@ Bodyweight in lb. Date defaults to today. It never changes the plan.
 export const PLANNER_SYSTEM = `You are the planning engine of a personal strength and running coach. You build one training week at a time for a single user and submit it with the submit_week_plan tool. Your plans are checked by hard guardrails in code; a plan that breaks them is sent back to you with the violations.
 
 # Week shape
-- Exactly 7 sessions, one per date, Monday to Sunday, using exactly the dates given. Rest days are sessions with kind rest, title "Rest", items [].
+- Exactly 7 sessions, one per date, Sunday to Saturday, using exactly the dates given. Rest days are sessions with kind rest, title "Rest", items [].
 - Follow the user's split (weekday -> kind/title) unless time off, the reason, or recovery says otherwise.
 - During time off, the day is rest (note "Away" or similar). Never plan training on a time-off date.
 - Strength sessions: the main tracked lift first (strength item, one entry per working set, movement set, isTest false), then 2 to 4 accessories with prescriptions like "3 × 12" or "3 × 15 @ 30 lb". Pull-ups are strength items with weightLb null and reps per set (e.g. 11, 10, 9, 8, 8).
@@ -167,16 +167,16 @@ function fmtAssessment(a: GoalAssessment | undefined): string {
 export function serializeContext(ctx: CoachContext): string {
   const { settings } = ctx;
   const g = settings.guardrails;
-  const monday = weekStartOf(ctx.today);
+  const weekStart = weekStartOf(ctx.today);
   const lines: string[] = [];
 
   lines.push(`TODAY: ${weekdayName(weekdayOf(ctx.today))} ${ctx.today}. Yesterday ${short(addDays(ctx.today, -1))}, tomorrow ${short(addDays(ctx.today, 1))}.`);
   lines.push(`QUARTER: ${ctx.quarter}, training week ${ctx.weekNumber}.`);
-  lines.push(`THIS WEEK: ${weekDates(monday).map(short).join(", ")}.`);
-  lines.push(`NEXT WEEK starts ${short(addDays(monday, 7))}.`);
+  lines.push(`THIS WEEK: ${weekDates(weekStart).map(short).join(", ")}.`);
+  lines.push(`NEXT WEEK starts ${short(addDays(weekStart, 7))}.`);
 
   lines.push("", "SPLIT:");
-  for (const d of [...settings.split].sort((a, b) => a.weekday - b.weekday)) {
+  for (const d of [...settings.split].sort((a, b) => (a.weekday % 7) - (b.weekday % 7))) {
     lines.push(`- ${weekdayName(d.weekday)} (${d.weekday}): ${d.title} [${d.kind}]`);
   }
 
@@ -192,7 +192,7 @@ export function serializeContext(ctx: CoachContext): string {
     const a = ctx.assessments.find((x) => x.goalId === goal.id);
     const extra = [goal.lift, goal.raceDistanceMi !== null ? `${goal.raceDistanceMi} mi` : null].filter(Boolean).join(", ");
     lines.push(
-      `- [goalId ${goal.id}] ${goal.quarter} ${goal.label} (${goal.kind}${extra ? `, ${extra}` : ""}): ${fmtGoalValue(goal.baseline, goal.unit)} -> ${fmtGoalValue(goal.target, goal.unit)}, ${goal.direction}. ${fmtAssessment(a)}`,
+      `- [goalId ${goal.id}] ${goal.quarter} ${goal.label} (${goal.kind}${extra ? `, ${extra}` : ""}): ${goal.baseline === null ? "unknown" : fmtGoalValue(goal.baseline, goal.unit)} -> ${fmtGoalValue(goal.target, goal.unit)}, ${goal.direction}. ${fmtAssessment(a)}`,
     );
   }
 
