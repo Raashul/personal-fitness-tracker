@@ -27,7 +27,7 @@ test("a saved session log marks today done on Chat, Week and History", async ({ 
   await expect(chat.card(reply, "log_session").getByText("Saved", { exact: true })).toBeVisible();
 
   await openTab(page, "Week");
-  const todayRow = page.locator('li[aria-current="date"]').filter({ visible: true });
+  const todayRow = page.getByRole("region", { name: "This week", exact: true }).locator('li[aria-current="date"]');
   await expect(todayRow).toContainText(TODAY_TITLE);
   await expect(todayRow).toContainText("Done");
 

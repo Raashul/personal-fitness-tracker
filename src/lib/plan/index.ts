@@ -6,8 +6,10 @@
 // reviewWeek({ plan, logs, today, previousReview }): WeekReview
 // assessGoals({ goals, records, logs, weights, timeOff, guardrails, today }): GoalAssessment[]
 // validateWeekPlan({ draft, previousWeeks, lastReview, records, logs, timeOff, guardrails }): GuardrailViolation[]
+// weekLoad(sessions): WeekLoad; loadVsUsual(week, usual): number | null
 export { estimate1RM, best1RMFromSets } from "./strength";
 export { reviewWeek } from "./review";
 export { assessGoals, trainingWeeksRemaining } from "./goals";
 export { validateWeekPlan } from "./validate";
 export { PLAN_TUNING } from "./tuning";
+export { weekLoad, loadVsUsual, isHeavyWeek, HEAVY_WEEK_PCT, type WeekLoad } from "./load";

@@ -9,6 +9,8 @@ import {
   currentWeekSessions,
   e2eToday,
   LAST_WEEK_SUMMARY,
+  NEXT_WEEK_SUMMARY,
+  nextWeekSessions,
   seededGoals,
   seededLogs,
   seededRecords,
@@ -31,6 +33,11 @@ async function main() {
     "initial",
   );
   await repo.saveWeekPlan(db, { weekStart: weekStart, isDeload: false, summary: THIS_WEEK_SUMMARY, sessions: currentWeekSessions(today) }, "initial");
+  await repo.saveWeekPlan(
+    db,
+    { weekStart: addDays(weekStart, 7), isDeload: false, summary: NEXT_WEEK_SUMMARY, sessions: nextWeekSessions(addDays(weekStart, 7)) },
+    "initial",
+  );
   for (const log of seededLogs(today)) await repo.addLog(db, log);
   for (const w of seededWeights(today)) await repo.upsertWeight(db, w);
   await repo.addRecords(db, seededRecords(today));

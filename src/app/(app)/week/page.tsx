@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { IsoDate as IsoDateSchema } from "@/domain/types";
+import { IsoDate as IsoDateSchema, type IsoDate, type SessionLog, type WeekPlan } from "@/domain/types";
 import {
   dayStatus,
   formatWeekRange,
@@ -10,11 +10,11 @@ import {
   shortfallNote,
 } from "@/components/format";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
-import { Card, Chip, ScreenHeader, ScreenSkeleton } from "@/components/ui";
-import { DayCard } from "@/components/week/day-card";
-import { getWeekPlan, listLogs } from "@/db/repo";
+import { Card, ScreenHeader, ScreenSkeleton } from "@/components/ui";
+import { WeekCard, type WeekView } from "@/components/week/week-card";
+import { listLogs, listWeekPlans } from "@/db/repo";
 import { addDays, weekStartOf } from "@/lib/dates";
-import { reviewWeek } from "@/lib/plan";
+import { isHeavyWeek, loadVsUsual, reviewWeek, weekLoad, type WeekLoad } from "@/lib/plan";
 import { firstParam, loadBase, type SearchParams } from "../_lib/load";
 
 export const metadata: Metadata = { title: "Week · Coach" };
@@ -34,23 +34,41 @@ export default function WeekPage({ searchParams }: { searchParams: SearchParams 
   );
 }
 
+const WEEKS_SHOWN = 3;
+/** Weeks before the current one whose plans set the usual load. */
+const BASELINE_WEEKS = 4;
+
 async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
   const [{ db, settings, today }, sp] = await Promise.all([loadBase(), searchParams]);
   const requested = IsoDateSchema.safeParse(firstParam(sp.week));
-  const weekStart = weekStartOf(requested.success ? requested.data : today);
-  const weekEnd = addDays(weekStart, 6);
+  const firstWeek = weekStartOf(requested.success ? requested.data : today);
+  const lastWeek = addDays(firstWeek, 7 * (WEEKS_SHOWN - 1));
   const currentWeek = weekStartOf(today);
 
-  const [plan, logs] = await Promise.all([getWeekPlan(db, weekStart), listLogs(db, weekStart, weekEnd)]);
-  const review = plan ? reviewWeek({ plan, logs, today, previousReview: null }) : null;
-  const reviewById = new Map(review?.sessions.map((s) => [s.plannedSessionId, s]));
+  const [plans, baselinePlans, logs] = await Promise.all([
+    listWeekPlans(db, firstWeek, lastWeek),
+    listWeekPlans(db, addDays(currentWeek, -7 * BASELINE_WEEKS), currentWeek),
+    listLogs(db, firstWeek, addDays(lastWeek, 6)),
+  ]);
+  const usual = baselinePlans.filter((p) => !p.isDeload).map((p) => weekLoad(p.sessions));
+  const weeks = Array.from({ length: WEEKS_SHOWN }, (_, i) => {
+    const weekStart = addDays(firstWeek, 7 * i);
+    return weekView({
+      weekStart,
+      plan: plans.find((p) => p.weekStart === weekStart) ?? null,
+      logs,
+      usual,
+      today,
+      timezone: settings.timezone,
+    });
+  });
 
   const nav = (
     <nav aria-label="Weeks" className="flex items-center gap-1">
-      <WeekLink week={addDays(weekStart, -7)} label="Previous week" current={currentWeek}>
+      <WeekLink week={addDays(firstWeek, -7)} label="Previous week" current={currentWeek}>
         <ChevronLeftIcon width={20} height={20} />
       </WeekLink>
-      <WeekLink week={addDays(weekStart, 7)} label="Next week" current={currentWeek}>
+      <WeekLink week={addDays(firstWeek, 7)} label="Next week" current={currentWeek}>
         <ChevronRightIcon width={20} height={20} />
       </WeekLink>
     </nav>
@@ -61,8 +79,8 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
       <ScreenHeader
         eyebrow={
           <>
-            {formatWeekRange(weekStart, weekEnd)} · {quarterChip(weekStart)}
-            {weekStart !== currentWeek ? (
+            {formatWeekRange(firstWeek, addDays(lastWeek, 6))} · {quarterChip(firstWeek)}
+            {firstWeek !== currentWeek ? (
               <>
                 {" · "}
                 <Link href="/week" className="text-accent underline-offset-4 hover:underline">
@@ -76,7 +94,7 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
         right={nav}
       />
       <div className="flex flex-col gap-3 px-5 pb-6">
-        {!plan ? (
+        {plans.length === 0 ? (
           <Card>
             <p className="text-sm text-muted">
               No plan yet. Tell the coach your goals in{" "}
@@ -87,46 +105,61 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
             </p>
           </Card>
         ) : (
-          <>
-            {plan.summary || plan.isDeload ? (
-              <Card tone="accent">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm leading-relaxed text-ink">
-                    <span className="font-semibold text-accent">
-                      {planSourceLabel(plan.source, plan.createdAt, settings.timezone)}:
-                    </span>{" "}
-                    {plan.summary}
-                  </p>
-                  {plan.isDeload ? <Chip tone="muted">Deload</Chip> : null}
-                </div>
-              </Card>
-            ) : null}
-            <ol className="flex flex-col gap-2.5">
-              {plan.sessions.map((s) => {
-                const r = reviewById.get(s.id);
-                const notes = (r?.failedMovements ?? []).map((f) => shortfallNote(f.movement, f.planned, f.actual));
-                return (
-                  <DayCard
-                    key={s.id}
-                    session={s}
-                    isToday={s.date === today}
-                    shortfallNotes={notes}
-                    status={dayStatus({
-                      status: r?.status ?? s.status,
-                      kind: s.kind,
-                      date: s.date,
-                      today,
-                      hasShortfall: notes.length > 0,
-                    })}
-                  />
-                );
-              })}
-            </ol>
-          </>
+          weeks.map((w) => <WeekCard key={w.weekStart} week={w} />)
         )}
       </div>
     </>
   );
+}
+
+function weekView(input: {
+  weekStart: IsoDate;
+  plan: WeekPlan | null;
+  logs: SessionLog[];
+  usual: WeekLoad[];
+  today: IsoDate;
+  timezone: string;
+}): WeekView {
+  const { weekStart, plan, today } = input;
+  const weekEnd = addDays(weekStart, 6);
+  const currentWeek = weekStartOf(today);
+  const range = formatWeekRange(weekStart, weekEnd);
+  const label = weekStart === currentWeek ? "This week" : weekStart === addDays(currentWeek, 7) ? "Next week" : range;
+  const view = { weekStart, label, range, projected: weekStart > currentWeek };
+  if (!plan) return { ...view, planned: null };
+
+  const logs = input.logs.filter((l) => l.date >= weekStart && l.date <= weekEnd);
+  const review = reviewWeek({ plan, logs, today, previousReview: null });
+  const reviewById = new Map(review.sessions.map((s) => [s.plannedSessionId, s]));
+  const load = weekLoad(plan.sessions);
+  const vsUsual = loadVsUsual(load, input.usual);
+  return {
+    ...view,
+    planned: {
+      sourceLabel: planSourceLabel(plan.source, plan.createdAt, input.timezone),
+      summary: plan.summary,
+      isDeload: plan.isDeload,
+      load,
+      vsUsual,
+      heavy: isHeavyWeek(vsUsual),
+      days: plan.sessions.map((s) => {
+        const r = reviewById.get(s.id);
+        const shortfallNotes = (r?.failedMovements ?? []).map((f) => shortfallNote(f.movement, f.planned, f.actual));
+        return {
+          session: s,
+          isToday: s.date === today,
+          shortfallNotes,
+          status: dayStatus({
+            status: r?.status ?? s.status,
+            kind: s.kind,
+            date: s.date,
+            today,
+            hasShortfall: shortfallNotes.length > 0,
+          }),
+        };
+      }),
+    },
+  };
 }
 
 function WeekLink({

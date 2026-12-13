@@ -12,9 +12,11 @@ import {
   formatPace,
   formatPlannedItem,
   formatSets,
+  formatVsUsual,
   formatWeekRange,
   goalProgress,
   quarterChip,
+  sessionHeadline,
   weeklySeries,
 } from "./format";
 
@@ -208,5 +210,23 @@ describe("describeGoalChange", () => {
   it("add and drop", () => {
     expect(describeGoalChange({ op: "add", before: null, after: draft })).toBe("Added Bench 1RM: 235 lb");
     expect(describeGoalChange({ op: "drop", before: draft, after: null })).toBe("Dropped Bench 1RM");
+  });
+});
+
+describe("week rows", () => {
+  it("leads a day with its first item's number", () => {
+    const bench: PlannedItem = { type: "strength", exercise: "Bench", movement: "bench", sets: [1, 2, 3].map(() => ({ weightLb: 190, reps: 5 })), isTest: false };
+    const longRun: PlannedItem = { type: "run", runType: "long", distanceMi: 8, paceSecPerMi: null, structure: "all easy" };
+    expect(sessionHeadline([bench, longRun])).toBe("190 × 5 × 3");
+    expect(sessionHeadline([longRun])).toBe("8 mi");
+    expect(sessionHeadline([{ type: "accessory", exercise: "Rows", prescription: "3 × 10" }])).toBe("3 × 10");
+    expect(sessionHeadline([])).toBeNull();
+  });
+
+  it("signs the load against the usual", () => {
+    expect(formatVsUsual(16)).toBe("+16%");
+    expect(formatVsUsual(-36)).toBe("−36%");
+    expect(formatVsUsual(0)).toBe("0%");
+    expect(formatVsUsual(null)).toBe("—");
   });
 });

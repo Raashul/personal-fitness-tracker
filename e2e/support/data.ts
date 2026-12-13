@@ -7,6 +7,7 @@ import { TIMEZONE } from "./env";
 export const TODAY_TITLE = "Bench Day";
 export const LAST_WEEK_SUMMARY = "E2E last week: steady volume.";
 export const THIS_WEEK_SUMMARY = "E2E this week: seeded plan.";
+export const NEXT_WEEK_SUMMARY = "E2E next week: longer long run.";
 
 export function e2eToday(now: Date = new Date()): IsoDate {
   return todayIn(TIMEZONE, now);
@@ -52,6 +53,15 @@ export function currentWeekSessions(today: IsoDate): PlannedSessionDraft[] {
   return weekSessions(weekStartOf(today)).map((s) =>
     s.date === today ? { ...s, kind: "strength", title: TODAY_TITLE, items: [bench(185)] } : s,
   );
+}
+
+/** Next week: a 12 mi long run and a 4th bench set, heavy against last week and this one. The week after stays unplanned. */
+export function nextWeekSessions(weekStart: IsoDate): PlannedSessionDraft[] {
+  return weekSessions(weekStart).map((s): PlannedSessionDraft => {
+    if (s.title === "Run · Long") return { ...s, items: [{ type: "run", runType: "long", distanceMi: 12, paceSecPerMi: null, structure: null }] };
+    if (s.title === "Chest + Tri") return { ...s, items: [{ ...bench(185), sets: [1, 2, 3, 4].map(() => ({ weightLb: 185, reps: 5 })) }] };
+    return s;
+  });
 }
 
 /** Two non-rest days this week, not today, with different sessions: the change_week spec swaps them. */

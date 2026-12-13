@@ -1,0 +1,77 @@
+import type { PlannedSession, SessionKind } from "@/domain/types";
+import { formatShortDate, formatWeekday, sessionHeadline, type DayStatus } from "../format";
+import { StarIcon } from "../icons";
+import { PlannedItems } from "../session-items";
+import { StatusBadge } from "../ui";
+
+export interface DayRowData {
+  session: PlannedSession;
+  status: DayStatus;
+  /** Orange lines like "Bench 205 × 5, 5, 4 (planned 205 × 5 × 3)". */
+  shortfallNotes: string[];
+  isToday: boolean;
+}
+
+const KIND_DOT: Record<SessionKind, string> = {
+  strength: "bg-accent",
+  run: "bg-ink",
+  other: "bg-muted",
+  rest: "bg-line",
+};
+
+const ROW = "grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-2 py-2.5";
+
+/** One day of a week card. Days with targets or notes expand to them; today starts open. */
+export function DayRow({ session, status, shortfallNotes, isToday }: DayRowData) {
+  const rest = session.kind === "rest";
+  const hasBody = (!rest && session.items.length > 0) || shortfallNotes.length > 0 || session.note !== null;
+  const headline = rest ? null : sessionHeadline(session.items);
+  const summary = (
+    <>
+      <span className="flex flex-col leading-tight">
+        <span className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? "text-accent" : "text-label"}`}>
+          {formatWeekday(session.date)}
+        </span>
+        <span className="num text-base font-semibold">{Number(session.date.slice(8))}</span>
+        <span className="sr-only">{formatShortDate(session.date)}</span>
+      </span>
+      <span className={`flex min-w-0 items-center gap-2 font-display text-[15px] font-semibold ${rest ? "text-muted" : ""}`}>
+        <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${KIND_DOT[session.kind]}`} />
+        <span className="truncate">{session.title}</span>
+        {session.critical ? (
+          <span title="Key session for a goal" className="shrink-0 text-accent">
+            <StarIcon width={13} height={13} />
+            <span className="sr-only">(key session)</span>
+          </span>
+        ) : null}
+      </span>
+      <span className="flex items-center gap-2">
+        {headline ? <span className="num whitespace-nowrap text-sm text-muted">{headline}</span> : null}
+        {status !== "rest" && status !== "planned" ? <StatusBadge status={status} /> : null}
+      </span>
+    </>
+  );
+
+  return (
+    <li aria-current={isToday ? "date" : undefined} className="border-t border-line first:border-t-0">
+      {hasBody ? (
+        <details open={isToday}>
+          <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <div className={ROW}>{summary}</div>
+          </summary>
+          <div className="flex flex-col gap-2 pb-3 pl-[3.5rem]">
+            {!rest ? <PlannedItems items={session.items} /> : null}
+            {shortfallNotes.map((n) => (
+              <p key={n} className="text-sm text-warn">
+                {n}
+              </p>
+            ))}
+            {session.note ? <p className="text-sm text-muted">{session.note}</p> : null}
+          </div>
+        </details>
+      ) : (
+        <div className={ROW}>{summary}</div>
+      )}
+    </li>
+  );
+}
