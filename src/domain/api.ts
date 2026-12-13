@@ -4,7 +4,11 @@ import { z } from "zod";
 import type { ChatMessage } from "./types";
 
 /** POST /api/chat */
-export const ChatRequest = z.object({ text: z.string().trim().min(1).max(4000) });
+export const ChatRequest = z.object({
+  text: z.string().trim().min(1).max(4000),
+  /** The screen the user was on when they started talking, e.g. "Goals · Q1 2027". */
+  from: z.string().trim().min(1).max(120).optional(),
+});
 export type ChatRequest = z.infer<typeof ChatRequest>;
 /** The stored user message followed by the coach's reply. */
 export interface ChatResponse {

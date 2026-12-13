@@ -12,6 +12,7 @@ import {
   formatShortDate,
   weeklySeries,
 } from "@/components/format";
+import { VoiceOrigin } from "@/components/global-voice";
 import { Card, Chip, ScreenHeader, ScreenSkeleton, SectionLabel } from "@/components/ui";
 import { listGoals, listLogs, listWeekPlans, listWeights } from "@/db/repo";
 import { addDays, trainingQuarterOf, weekStartOf } from "@/lib/dates";
@@ -166,6 +167,7 @@ async function HistoryScreen({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <ScreenHeader title="History" />
+      <VoiceOrigin label={`History · ${metric.label}`} />
       <div className="flex flex-col gap-5 pb-6">
         <nav aria-label="Movement" className="-mb-1 overflow-x-auto px-5 [scrollbar-width:none]">
           <ul className="flex w-max gap-2">

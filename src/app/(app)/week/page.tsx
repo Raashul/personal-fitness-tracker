@@ -9,6 +9,7 @@ import {
   quarterChip,
   shortfallNote,
 } from "@/components/format";
+import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Card, ScreenHeader, ScreenSkeleton } from "@/components/ui";
 import { WeekCard, type WeekView } from "@/components/week/week-card";
@@ -76,6 +77,7 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <>
+      <VoiceOrigin label={`Week · ${formatWeekRange(firstWeek, addDays(lastWeek, 6))}`} />
       <ScreenHeader
         eyebrow={
           <>

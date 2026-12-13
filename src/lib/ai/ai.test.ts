@@ -154,6 +154,14 @@ describe("runChatTurn", () => {
     expect(sent).not.toContain('\\"type\\":\\"log_session\\"');
   });
 
+  it("tells the coach which screen the user was on, for this turn only", async () => {
+    mockReplies(reply([text("Want to lower it?")]));
+    await runChatTurn({ text: "squat is too ambitious", from: "Goals · Q1 2027", history: [msg("user", "hi")], context });
+    const sent = calls[0].messages as Array<{ role: string; content: string }>;
+    expect(sent.at(-1)?.content).toBe("[On screen: Goals · Q1 2027]\nsquat is too ambitious");
+    expect(sent[0].content).toBe("hi");
+  });
+
   it("returns a follow-up question with no proposal on a text-only reply", async () => {
     mockReplies(reply([text("Nice. How many reps on each set, and did you get to the flies?")]));
     const res = await runChatTurn({ text: "bench 205, three sets, then dips and flies", history: [], context });

@@ -11,6 +11,7 @@ import {
   isoDateInZone,
   type GoalGroup,
 } from "@/components/format";
+import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Card, Chip, ProgressBar, ScreenHeader, ScreenSkeleton, SectionLabel, type Tone } from "@/components/ui";
 import { listGoalChanges, listGoals, listLogs, listRecords, listTimeOff, listWeights } from "@/db/repo";
@@ -72,6 +73,7 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <ScreenHeader title="Goals" />
+      <VoiceOrigin label={`Goals · ${quarter.slice(5)} ${year}`} />
       <div className="flex flex-col gap-5 px-5 pb-6">
         <nav aria-label="Quarters" className="flex items-center gap-1">
           <QuarterNav href={`/goals?q=${year - 1}-Q4`} label={`Q4 ${year - 1}`}>

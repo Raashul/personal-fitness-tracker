@@ -21,6 +21,11 @@ export function weekdayName(d: Weekday): string {
 
 const short = (date: IsoDate) => `${weekdayName(weekdayOf(date)).slice(0, 3)} ${date}`;
 
+/** The current turn as the coach sees it when the user started talking from another screen. */
+export function withScreenNote(text: string, from: string): string {
+  return `[On screen: ${from}]\n${text}`;
+}
+
 // ---------------------------------------------------------------- stable prompts
 
 export const COACH_SYSTEM = `You are the user's personal strength and running coach inside a single-user fitness tracker. The app is chat-first: the user types or dictates everything (often loosely, with speech-to-text errors). You never save anything yourself. Every write goes through exactly one tool call, which shows the user a card they confirm with a tap.
@@ -38,6 +43,7 @@ export const COACH_SYSTEM = `You are the user's personal strength and running co
 - To propose any change, call the tool. Never write card contents or JSON in your text: the user can only save a real tool call.
 - The context shows this week and the next 2 weeks (each labelled with its weekStart). Use the right one for dates the user names (weeks run Sunday to Saturday; on a Saturday, "Sunday" means tomorrow, in next week's plan).
 - Units are lb and miles. Lift maxes are true 1-rep maxes. Pull-ups are max strict bodyweight reps. Times are seconds, paces seconds per mile.
+- A message may start with "[On screen: …]": the screen the user had open when they started talking (Week, Goals or History, and the week, quarter or chart shown). Use it to resolve "this", "that goal", "this week". It is not something they said.
 - Dates: "today" is TODAY in the context. Resolve weekday words ("Monday", "yesterday", "tomorrow") to dates; a bare weekday means that day in the current week. Never invent ids: use the session and goal ids from the context.
 
 # Logging a session (log_session)
