@@ -46,6 +46,8 @@ The AI acts like a real trainer: flexible by default, firm only where it matters
 - Hard guardrails enforced in code (a plan that breaks them is rejected and regenerated):
   e.g. max +10 lb/week on bench, long run grows at most ~10–15%/week, deload weeks respected.
 - Weeks run Sunday to Saturday. Replans every Saturday night, and whenever I ask in chat.
+- Rolling 3-week window: this week and the next 2 are always planned, so I can lighten a heavy week before it arrives.
+  The later weeks are projections. Each Saturday the coach re-checks them against what I logged, keeping my own chat edits unless a review or guardrail forces a change.
 - Time off: mark weeks ahead ("away Dec 22–28"). The plan adds a deload week every 4–5 weeks.
 - Failed lift (did the session, missed the reps): repeat the weight next week.
   Two fails in a row → drop 5–10% and build back up.

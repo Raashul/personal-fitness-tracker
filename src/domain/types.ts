@@ -406,7 +406,8 @@ export interface CoachContext {
   goalChanges: GoalChange[]; // recent
   assessments: GoalAssessment[];
   currentWeek: WeekPlan | null;
-  upcomingWeek: WeekPlan | null; // the week after currentWeek, if already planned
+  /** Live plans of the weeks after currentWeek inside the planning window, oldest first. */
+  upcomingWeeks: WeekPlan[];
   lastWeekReview: WeekReview | null;
   recentLogs: SessionLog[]; // last ~6 weeks
   records: PersonalRecord[];

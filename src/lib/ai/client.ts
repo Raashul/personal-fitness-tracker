@@ -39,6 +39,9 @@ function getClient(): CoachClient {
       authToken: key, // OpenRouter wants Authorization: Bearer, not x-api-key
       apiKey: null,
       defaultHeaders: { "X-Title": "Coach (personal fitness tracker)" },
+      // Matches the routes' maxDuration. An explicit timeout also stops the SDK from refusing
+      // non-streaming calls with a large max_tokens, which multi-week plans need.
+      timeout: 300_000,
     });
   }
   return real;

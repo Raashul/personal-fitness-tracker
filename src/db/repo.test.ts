@@ -169,9 +169,20 @@ describe("buildCoachContext", () => {
     const ctx = await repo.buildCoachContext(db, "2027-01-12");
     expect(ctx).toMatchObject({ today: "2027-01-12", quarter: "2027-Q1", weekNumber: 2 });
     expect(ctx.currentWeek?.weekStart).toBe("2027-01-10");
+    expect(ctx.upcomingWeeks).toEqual([]);
     expect(ctx.goals).toHaveLength(1);
     expect(ctx.assessments).toHaveLength(1);
     expect(ctx.lastWeekReview?.weekStart).toBe("2027-01-03");
     expect(ctx.lastWeekReview?.missedSessionIds).toHaveLength(1); // Sunday bench, never logged
+  });
+
+  it("returns the planned weeks after this one inside the 3-week window, oldest first", async () => {
+    for (const ws of ["2027-01-31", "2027-01-17", "2027-01-24"]) await repo.saveWeekPlan(db, week(ws), "weekly");
+    await repo.saveWeekPlan(db, week("2027-01-24", 195), "chat_change");
+    const ctx = await repo.buildCoachContext(db, "2027-01-12");
+    expect(ctx.upcomingWeeks.map((w) => [w.weekStart, w.version])).toEqual([
+      ["2027-01-17", 1],
+      ["2027-01-24", 2],
+    ]);
   });
 });

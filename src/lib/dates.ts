@@ -44,6 +44,15 @@ export function weekStartOf(date: IsoDate): IsoDate {
   return addDays(date, -(weekdayOf(date) % 7));
 }
 
+/** Weeks the coach keeps planned: this week and the next two. */
+export const PLAN_HORIZON_WEEKS = 3;
+
+/** Start dates (Sundays) of the planning window for today, oldest first. */
+export function planWindow(today: IsoDate): IsoDate[] {
+  const start = weekStartOf(today);
+  return Array.from({ length: PLAN_HORIZON_WEEKS }, (_, i) => addDays(start, i * 7));
+}
+
 /** The 7 dates Sun..Sat of the week starting at weekStart. */
 export function weekDates(weekStart: IsoDate): IsoDate[] {
   return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));

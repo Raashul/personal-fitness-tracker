@@ -39,7 +39,7 @@ import type {
   WeightEntry,
   WeightEntryDraft,
 } from "@/domain/types";
-import { addDays, trainingQuarterOf, weekNumberInQuarter, weekStartOf } from "@/lib/dates";
+import { addDays, PLAN_HORIZON_WEEKS, trainingQuarterOf, weekNumberInQuarter, weekStartOf } from "@/lib/dates";
 import { assessGoals, reviewWeek } from "@/lib/plan";
 import type { Db } from "./client";
 import * as t from "./schema";
@@ -490,7 +490,7 @@ export async function reviewWeekAt(db: Db, weekStart: IsoDate, today: IsoDate): 
 /** Everything the coach needs for one turn, including goal assessments and last week's review. */
 export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachContext> {
   const weekStart = weekStartOf(today);
-  const [settings, goals, goalChanges, records, recentLogs, weights, timeOff, currentWeek, upcomingWeek, lastWeekReview] = await Promise.all([
+  const [settings, goals, goalChanges, records, recentLogs, weights, timeOff, currentWeek, upcomingWeeks, lastWeekReview] = await Promise.all([
     getSettings(db),
     listGoals(db),
     listGoalChanges(db, { limit: 20 }),
@@ -499,7 +499,7 @@ export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachCo
     listWeights(db, addDays(today, -84), today),
     listTimeOff(db, addDays(today, -28), addDays(today, 180)),
     getWeekPlan(db, weekStart),
-    getWeekPlan(db, addDays(weekStart, 7)),
+    listWeekPlans(db, addDays(weekStart, 7), addDays(weekStart, 7 * (PLAN_HORIZON_WEEKS - 1))),
     reviewWeekAt(db, addDays(weekStart, -7), today),
   ]);
   const assessments = assessGoals({ goals, records, logs: recentLogs, weights, timeOff, guardrails: settings.guardrails, today });
@@ -512,7 +512,7 @@ export async function buildCoachContext(db: Db, today: IsoDate): Promise<CoachCo
     goalChanges,
     assessments,
     currentWeek,
-    upcomingWeek,
+    upcomingWeeks,
     lastWeekReview,
     recentLogs,
     records,

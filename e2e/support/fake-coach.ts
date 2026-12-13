@@ -4,7 +4,7 @@
 //
 // Specs script it per user message: POST /__e2e/replies { userText, reply } registers what the
 // coach answers when the latest user turn is exactly `userText`. Unknown text gets a plain reply.
-// Week planning (submit_week_plan) always fails with a 400, so replans report "Couldn't replan".
+// Week planning (submit_plan) always fails with a 400, so replans report "Couldn't replan".
 // It also stands in for voice transcription (POST /v1/chat/completions): any WAV gets FAKE_TRANSCRIPT.
 import http from "node:http";
 import type { Proposal } from "@/domain/types";
@@ -92,7 +92,7 @@ export async function startFakeCoach(port: number): Promise<() => Promise<void>>
       }
       if (req.method === "POST" && req.url === "/v1/messages") {
         const body = (await readJson(req)) as MessagesRequest;
-        if (body.tools?.some((t) => t.name === "submit_week_plan")) {
+        if (body.tools?.some((t) => t.name === "submit_plan")) {
           return send(res, 400, {
             type: "error",
             error: { type: "invalid_request_error", message: "The e2e fake coach does not plan weeks." },
