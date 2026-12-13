@@ -4,14 +4,15 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { ChatRequest, ChatResponse } from "@/domain/api";
 import type { ChatMessage } from "@/domain/types";
-import { CheckIcon, MicIcon, SendIcon, XIcon } from "../icons";
+import { useVoiceOutbox } from "../global-voice";
+import { MicIcon, SendIcon } from "../icons";
 import { ProposalCard } from "./proposal-card";
 import type { ProposalLookups } from "./proposal-bodies";
 import { readError } from "./read-error";
-import { useVoice } from "./use-voice";
-import { Elapsed, VoiceLevel } from "./voice-level";
+import { useVoice, useVoiceKeys } from "./use-voice";
+import { VoiceBar, VoiceErrorAlert } from "./voice-bar";
 
-type LocalMessage = ChatMessage & { failed?: string };
+type LocalMessage = ChatMessage & { failed?: string; from?: string };
 
 const DEFAULT_PLACEHOLDER = "Tell the coach anything…";
 const FIX_HINT = "What should change? e.g. “last set was 5, not 4”";
@@ -70,25 +71,9 @@ export function ChatView({
   }, []);
   const voice = useVoice(addTranscript);
   const voiceActive = voice.phase !== "idle";
-  const { phase: voicePhase, accept: acceptVoice, cancel: cancelVoice } = voice;
+  useVoiceKeys(voice);
 
-  // While recording: Enter accepts, Escape cancels.
-  useEffect(() => {
-    if (voicePhase === "idle") return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        cancelVoice();
-      } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        if (voicePhase === "recording") void acceptVoice();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [voicePhase, acceptVoice, cancelVoice]);
-
-  async function send(text: string, retryId?: string) {
+  async function send(text: string, retryId?: string, from?: string) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     const id = retryId ?? `local-${++localId.current}`;
@@ -99,6 +84,7 @@ export function ChatView({
       proposal: null,
       proposalStatus: null,
       createdAt: new Date().toISOString(),
+      from,
     };
     setMessages((m) => (retryId ? m.map((x) => (x.id === retryId ? optimistic : x)) : [...m, optimistic]));
     if (!retryId) {
@@ -108,7 +94,7 @@ export function ChatView({
     setHint(null);
     setSending(true);
     try {
-      const body: ChatRequest = { text: trimmed };
+      const body: ChatRequest = { text: trimmed, from };
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -142,6 +128,16 @@ export function ChatView({
     }
   }
 
+  // What the tab bar's mic recorded, on this page or another one, is sent as soon as nothing else is sending.
+  const { outbox, clearOutbox } = useVoiceOutbox();
+  const sentOutbox = useRef(0);
+  useEffect(() => {
+    if (!outbox || sending || outbox.id <= sentOutbox.current) return;
+    sentOutbox.current = outbox.id;
+    clearOutbox(outbox.id);
+    void send(outbox.text, undefined, outbox.from ?? undefined);
+  });
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     void send(input);
@@ -174,7 +170,7 @@ export function ChatView({
           {messages.length === 0 ? <CoachText text={INTRO} /> : null}
           {messages.map((m) =>
             m.role === "user" ? (
-              <UserBubble key={m.id} message={m} onRetry={() => send(m.text, m.id)} retryDisabled={sending} />
+              <UserBubble key={m.id} message={m} onRetry={() => send(m.text, m.id, m.from)} retryDisabled={sending} />
             ) : (
               <div key={m.id} className="flex flex-col">
                 {m.text ? <CoachText text={m.text} /> : null}
@@ -193,60 +189,9 @@ export function ChatView({
         onSubmit={onSubmit}
         className="sticky bottom-[calc(var(--tabbar-h)+var(--safe-bottom))] z-10 border-t border-line bg-bg/95 px-3 py-2.5 backdrop-blur"
       >
-        {voice.error ? (
-          <p role="alert" className="flex items-start gap-3 px-2 pb-2 text-sm text-warn">
-            <span className="flex-1">{voice.error.message}</span>
-            {voice.error.canRetry ? (
-              <button
-                type="button"
-                onClick={voice.retry}
-                className="shrink-0 font-medium text-ink underline-offset-4 hover:underline"
-              >
-                Retry
-              </button>
-            ) : null}
-            <button type="button" onClick={voice.clearError} className="shrink-0 text-muted underline-offset-4 hover:underline">
-              Dismiss
-            </button>
-          </p>
-        ) : null}
+        <VoiceErrorAlert voice={voice} className="px-2 pb-2" />
         {voiceActive ? (
-          <div
-            role="group"
-            aria-label="Voice input"
-            className="flex items-center gap-2 rounded-3xl border border-accent-line bg-surface p-1.5"
-          >
-            <button
-              type="button"
-              onClick={cancelVoice}
-              aria-label="Cancel voice input"
-              title="Cancel (Esc)"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-line hover:text-ink"
-            >
-              <XIcon width={20} height={20} />
-            </button>
-            {voice.phase === "recording" ? (
-              <>
-                <VoiceLevel analyser={voice.analyser} />
-                <Elapsed startedAt={voice.startedAt} />
-              </>
-            ) : (
-              <p role="status" className="flex flex-1 items-center justify-center gap-2 text-sm text-muted">
-                {voice.phase === "transcribing" ? <Spinner /> : null}
-                {voice.phase === "transcribing" ? "Transcribing…" : "Waiting for the microphone…"}
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => void voice.accept()}
-              disabled={voice.phase !== "recording"}
-              aria-label="Use what I said"
-              title="Done (Enter)"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent disabled:opacity-40"
-            >
-              <CheckIcon width={20} height={20} strokeWidth={2.4} />
-            </button>
-          </div>
+          <VoiceBar voice={voice} />
         ) : (
           <div className="flex items-end gap-2 rounded-3xl border border-line bg-surface py-1.5 pl-4 pr-1.5 focus-within:border-accent-line">
             <label htmlFor="chat-input" className="sr-only">
@@ -292,10 +237,6 @@ export function ChatView({
       </form>
     </div>
   );
-}
-
-function Spinner() {
-  return <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-line border-t-ink" />;
 }
 
 function focusInput(el: HTMLTextAreaElement | null) {

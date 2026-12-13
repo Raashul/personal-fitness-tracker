@@ -1,6 +1,8 @@
 // Voice input end to end: Chromium's fake microphone (a test tone) is recorded with MediaRecorder,
 // converted to WAV in the page, sent to the real /api/transcribe, and transcribed by the fake
-// coach, which answers any WAV with FAKE_TRANSCRIPT.
+// coach, which answers any WAV with FAKE_TRANSCRIPT. The tab bar's mic does the same from any
+// screen, then sends the transcript from Chat with a note of the screen it was started on.
+import { withScreenNote } from "@/lib/ai/prompt";
 import { FAKE_TRANSCRIPT } from "../support/fake-coach";
 import { expect, test } from "../support/test";
 
@@ -85,4 +87,63 @@ test("finishing before any audio was captured says so instead of doing nothing",
   await page.getByRole("group", { name: "Voice input" }).getByRole("button", { name: "Use what I said" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "too short" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Voice input" })).toHaveCount(0);
+});
+
+test("the tab bar's mic records on Goals, then sends it from Chat with the screen it came from", async ({ page, chat, coach }) => {
+  await coach.reply(withScreenNote(FAKE_TRANSCRIPT, "Goals · Q2 2027"), { text: "Got it, that's for your Q2 goals." });
+  await page.goto("/goals?q=2027-Q2");
+  await expect(page.getByRole("heading", { level: 1, name: "Goals" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Talk to the coach" }).click();
+  const voice = page.getByRole("group", { name: "Voice input" });
+  await expect(voice).toContainText("0:01");
+  await expect(page.getByText("From Goals · Q2 2027")).toBeVisible();
+  await expect(page).toHaveURL(/\/goals/); // still on the page while talking
+  await voice.getByRole("button", { name: "Use what I said" }).click();
+
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(chat.conversation.getByText(FAKE_TRANSCRIPT, { exact: true }).last()).toBeVisible();
+  await expect(chat.conversation.getByText("Got it, that's for your Q2 goals.")).toBeVisible();
+  await expect(voice).toHaveCount(0);
+  await expect(chat.input).toHaveValue("");
+});
+
+test("on Chat, tapping the tab bar's mic again finishes and sends straight away", async ({ page, chat, coach }) => {
+  await coach.reply(FAKE_TRANSCRIPT, { text: "Nice and easy. How did the legs feel?" });
+  await chat.open();
+  await page.getByRole("button", { name: "Talk to the coach" }).click();
+  await expect(page.getByRole("group", { name: "Voice input" })).toContainText("0:01");
+  await page.getByRole("button", { name: "Done talking" }).click();
+  await expect(chat.conversation.getByText("Nice and easy. How did the legs feel?")).toBeVisible();
+  await expect(page).toHaveURL(/\/chat$/);
+});
+
+test("Esc throws away a recording started from Week, and you stay on Week", async ({ page }) => {
+  await page.goto("/week");
+  await expect(page.getByRole("heading", { level: 1, name: "Week" })).toBeVisible();
+  await page.getByRole("button", { name: "Talk to the coach" }).click();
+  const voice = page.getByRole("group", { name: "Voice input" });
+  await expect(voice).toContainText("0:01");
+  await expect(page.getByText(/^From Week · /)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(voice).toHaveCount(0);
+  await expect(page).toHaveURL(/\/week$/);
+});
+
+test("a failed transcription from another screen keeps you there with Retry", async ({ page, chat }) => {
+  await page.route("**/api/transcribe", (route) => route.fulfill({ status: 502, json: { error: "Transcription failed. Try again." } }), {
+    times: 1,
+  });
+  await page.goto("/history");
+  await page.getByRole("button", { name: "Talk to the coach" }).click();
+  const voice = page.getByRole("group", { name: "Voice input" });
+  await expect(voice).toContainText("0:01");
+  await voice.getByRole("button", { name: "Use what I said" }).click();
+
+  const error = page.getByRole("alert").filter({ hasText: "Transcription failed" });
+  await expect(error).toBeVisible();
+  await expect(page).toHaveURL(/\/history$/);
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(chat.conversation.getByText(FAKE_TRANSCRIPT, { exact: true }).last()).toBeVisible();
 });

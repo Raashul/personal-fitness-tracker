@@ -9,6 +9,7 @@ import {
   quarterChip,
   shortfallNote,
 } from "@/components/format";
+import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Card, Chip, ScreenHeader, ScreenSkeleton } from "@/components/ui";
 import { DayCard } from "@/components/week/day-card";
@@ -58,6 +59,7 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
 
   return (
     <>
+      <VoiceOrigin label={`Week · ${formatWeekRange(weekStart, weekEnd)}`} />
       <ScreenHeader
         eyebrow={
           <>

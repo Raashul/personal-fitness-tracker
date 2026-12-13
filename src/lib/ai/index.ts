@@ -13,7 +13,7 @@ import type {
 } from "@/domain/types";
 import { addDays, quarterWeeks, trainingQuarterOf, weekDates, weekNumberInQuarter, weekdayOf } from "@/lib/dates";
 import { callClaude, firstToolUse, textOf, type MessageParam, type TextBlockParam } from "./client";
-import { COACH_SYSTEM, PLANNER_SYSTEM, serializeContext, weekdayName } from "./prompt";
+import { COACH_SYSTEM, PLANNER_SYSTEM, serializeContext, weekdayName, withScreenNote } from "./prompt";
 import { PROPOSAL_TOOLS, SUBMIT_WEEK_PLAN_TOOL, parseProposalCall, parseWeekPlan } from "./tools";
 
 export { setAnthropicClient, type CoachClient } from "./client";
@@ -138,13 +138,15 @@ function finalizeProposal(proposal: Proposal, ctx: CoachContext, history: ChatMe
  */
 export async function runChatTurn(input: {
   text: string;
+  /** The screen the user was on when they started talking. */
+  from?: string;
   history: ChatMessage[];
   context: CoachContext;
 }): Promise<ChatTurnResult> {
-  const { text, history, context } = input;
+  const { text, from, history, context } = input;
   const system = systemBlocks(COACH_SYSTEM, context);
   const tools = PROPOSAL_TOOLS.map((t) => t.tool);
-  const messages = historyToMessages(history, text);
+  const messages = historyToMessages(history, from ? withScreenNote(text, from) : text);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await callClaude({ system, messages, tools, purpose: "chat", maxTokens: 4000 });

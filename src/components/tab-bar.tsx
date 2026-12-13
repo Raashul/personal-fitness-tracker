@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TalkButton } from "./global-voice";
 import { CalendarIcon, ChartIcon, ChatIcon, TargetIcon } from "./icons";
 
 const TABS = [
@@ -17,10 +18,15 @@ export function TabBarView({ pathname }: { pathname: string | null }) {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[430px] border-t border-line bg-bg/95 pb-[var(--safe-bottom)] backdrop-blur"
     >
-      <ul className="grid h-[var(--tabbar-h)] grid-cols-4">
-        {TABS.map(({ href, label, Icon }) => {
+      <ul className="grid h-[var(--tabbar-h)] grid-cols-5">
+        {TABS.map(({ href, label, Icon }, i) => {
           const active = pathname === href || pathname?.startsWith(`${href}/`);
-          return (
+          return [
+            i === 2 ? (
+              <li key="talk" className="flex items-center justify-center">
+                <TalkButton />
+              </li>
+            ) : null,
             <li key={href}>
               <Link
                 href={href}
@@ -32,8 +38,8 @@ export function TabBarView({ pathname }: { pathname: string | null }) {
                 <Icon width={22} height={22} />
                 {label}
               </Link>
-            </li>
-          );
+            </li>,
+          ];
         })}
       </ul>
     </nav>

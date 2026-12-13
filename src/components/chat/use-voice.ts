@@ -199,3 +199,23 @@ export function useVoice(onText: (text: string) => void) {
 
   return { supported, phase, error, analyser, startedAt, start, accept, cancel, retry, clearError };
 }
+
+export type Voice = ReturnType<typeof useVoice>;
+
+/** While voice input is active: Enter finishes the recording, Escape throws it away. */
+export function useVoiceKeys({ phase, accept, cancel }: Pick<Voice, "phase" | "accept" | "cancel">) {
+  useEffect(() => {
+    if (phase === "idle") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        cancel();
+      } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (phase === "recording") void accept();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, accept, cancel]);
+}

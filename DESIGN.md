@@ -5,6 +5,7 @@ Single-user app. Goal: a weekly plan I can follow blindly, which adjusts itself 
 ## Core principle: chat-first
 The whole app is typed or spoken, not button-driven. No "Bench Press" / "Squat" buttons.
 - One chat box: type, or tap the mic and talk. The app records, the server transcribes through OpenRouter (works in every browser, Brave included), and the text lands in the box to edit before sending. ✓ or Enter finishes, ✗ or Esc throws it away.
+- The mic in the middle of the tab bar works from every screen: tap, talk, tap ✓ (or the mic again), and it lands in Chat already sent. The coach is told which screen I was on ("Goals · Q1 2027", "Week · Dec 13–19") so "this goal" or "this week" makes sense. The mic inside the chat box still drops the text in the box to edit first.
 - Everything goes through it: logging sessions, logging weight, setting goals, editing goals, marking time off, asking for a replan.
 - The AI asks follow-up questions until the log is complete. It only stops early if I say "skip".
 - Before saving, it shows a structured summary card. Nothing is saved until I tap Save (or fix it in chat).

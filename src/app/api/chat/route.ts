@@ -13,12 +13,12 @@ const HISTORY_LIMIT = 40;
 
 export async function POST(req: Request) {
   return handle(async () => {
-    const { text } = await readBody(req, ChatRequest);
+    const { text, from } = await readBody(req, ChatRequest);
     const db = await getDb();
     const today = await todayFor(db);
     const history = await listMessages(db, { limit: HISTORY_LIMIT });
     const context = await buildCoachContext(db, today);
-    const turn = await callCoach(() => runChatTurn({ text, history, context }));
+    const turn = await callCoach(() => runChatTurn({ text, from, history, context }));
     // Store the user's message only once the coach answered, so a client retry after a failure doesn't duplicate it.
     const userMessage = await addMessage(db, { role: "user", text, proposal: null });
 
