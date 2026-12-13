@@ -1,0 +1,13 @@
+// CONTRACT — plan engine. Pure, deterministic functions: no I/O, no AI, no Date.now().
+// Owner: plan-engine worker. Keep these exported signatures; implementations live in sibling files.
+//
+// estimate1RM(weightLb, reps): number
+// best1RMFromSets(sets): number | null
+// reviewWeek({ plan, logs, today, previousReview }): WeekReview
+// assessGoals({ goals, records, logs, weights, timeOff, guardrails, today }): GoalAssessment[]
+// validateWeekPlan({ draft, previousWeeks, lastReview, records, logs, timeOff, guardrails }): GuardrailViolation[]
+export { estimate1RM, best1RMFromSets } from "./strength";
+export { reviewWeek } from "./review";
+export { assessGoals, trainingWeeksRemaining } from "./goals";
+export { validateWeekPlan } from "./validate";
+export { PLAN_TUNING } from "./tuning";

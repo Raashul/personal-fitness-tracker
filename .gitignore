@@ -39,3 +39,15 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.data/
+!.env.example
+
+# playwright (e2e)
+/e2e/.tmp/
+/e2e/.results/
+/e2e/.report/
+/playwright/.cache/
+
+# local Claude Code config
+/.claude/
