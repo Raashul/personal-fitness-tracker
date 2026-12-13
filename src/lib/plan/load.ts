@@ -23,13 +23,17 @@ export function weekLoad(sessions: PlannedSessionDraft[]): WeekLoad {
   };
 }
 
+const hasTraining = (w: WeekLoad) => w.runMi > 0 || w.hardSets > 0;
+
 /**
  * Whole percent above (+) or below (−) the usual load: the mean of week/usual for run miles
- * and hard sets, where usual is the baseline weeks' mean. A metric the baseline never had
- * is left out; null when neither has a baseline.
+ * and hard sets, where usual is the baseline weeks' mean. Baseline weeks with no training
+ * (placeholder "Not planned" weeks) are left out so they don't drag the usual down, as is a
+ * metric the baseline never had. Null for a week with no training or with no baseline.
  */
-export function loadVsUsual(week: WeekLoad, usual: WeekLoad[]): number | null {
-  if (usual.length === 0) return null;
+export function loadVsUsual(week: WeekLoad, baseline: WeekLoad[]): number | null {
+  const usual = baseline.filter(hasTraining);
+  if (!hasTraining(week) || usual.length === 0) return null;
   const mean = (k: "runMi" | "hardSets") => usual.reduce((n, w) => n + w[k], 0) / usual.length;
   const ratios = (["runMi", "hardSets"] as const).flatMap((k) => {
     const base = mean(k);

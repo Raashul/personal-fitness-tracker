@@ -35,6 +35,14 @@ describe("loadVsUsual", () => {
     expect(loadVsUsual(load(9, 30), [load(0, 25), load(0, 25)])).toBe(20);
   });
 
+  it("ignores baseline weeks with no training", () => {
+    expect(loadVsUsual(load(11, 17), [load(0, 0), load(11, 17)])).toBe(0);
+  });
+
+  it("is null for a week with no training", () => {
+    expect(loadVsUsual(load(0, 0), [load(10, 40)])).toBeNull();
+  });
+
   it("is null with no baseline weeks or no baseline load", () => {
     expect(loadVsUsual(load(10, 40), [])).toBeNull();
     expect(loadVsUsual(load(10, 40), [load(0, 0)])).toBeNull();
