@@ -158,3 +158,31 @@ describe("assessGoals", () => {
     expect(a.status).toBe("on_track");
   });
 });
+
+describe("projectedAttemptWeek", () => {
+  const DEC13 = "2026-12-13";
+  const squat = (target: number, quarter = "2027-Q1") => goal({ kind: "lift_1rm", lift: "squat", target, quarter, label: "Squat 1RM" });
+  const projected = (g: Goal, timeOff: TimeOff[] = []) =>
+    assess([g], { records: [record("squat_1rm", 215)], timeOff, today: DEC13 })[0].projectedAttemptWeek;
+
+  it("walks the training weeks the safe rate needs (squat +7.5/wk)", () => {
+    expect(projected(squat(225, "2026-Q4"))).toBe("2026-12-27"); // 2 weeks
+    expect(projected(squat(245))).toBe("2027-01-10"); // 4 weeks: Dec 20, 27, Jan 3, 10
+  });
+
+  it("skips weeks fully off and counts a deload every 5 weeks", () => {
+    expect(projected(squat(245), [off("2026-12-20", "2026-12-26")])).toBe("2027-01-17");
+    expect(projected(squat(252.5))).toBe("2027-01-24"); // 5 training weeks need 6 weeks with one deload
+    expect(projected(squat(252.5), [off("2026-12-20", "2026-12-26")])).toBe("2027-01-31");
+  });
+
+  it("stays within the goal's quarter", () => {
+    expect(projected(squat(400))).toBe("2027-03-28");
+    expect(projected(squat(222))).toBe("2027-01-03"); // ready in December, attempted in Q1
+  });
+
+  it("is the current week once achieved and null without data", () => {
+    expect(projected(squat(205))).toBe("2026-12-13");
+    expect(assess([squat(245)], { today: DEC13 })[0].projectedAttemptWeek).toBeNull();
+  });
+});

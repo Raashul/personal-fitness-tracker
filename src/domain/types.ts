@@ -359,6 +359,11 @@ export interface GoalAssessment {
   /** Largest change per week the guardrails allow, in goal units. */
   maxSafeWeeklyChange: number | null;
   trainingWeeksRemaining: number; // excludes time-off and deload weeks
+  /**
+   * Week (Sunday) the target is projected reachable at the safe weekly rate, within the goal's
+   * quarter. The current week once achieved; null without a current value or safe rate.
+   */
+  projectedAttemptWeek: IsoDate | null;
   status: GoalAssessmentStatus;
   explanation: string; // one line, plain words
 }

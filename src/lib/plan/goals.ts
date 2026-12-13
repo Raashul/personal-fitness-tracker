@@ -29,20 +29,52 @@ export function weekFullyOff(weekStart: IsoDate, timeOff: TimeOff[]): boolean {
   return weekDates(weekStart).every((d) => timeOff.some((t) => t.start <= d && d <= t.end));
 }
 
+/** Weeks from the one after `today` through the quarter's last training week that are not fully off. */
+function activeWeeksAhead(quarter: QuarterId, today: IsoDate, timeOff: TimeOff[]): IsoDate[] {
+  const last = quarterWeeks(quarter).at(-1);
+  const out: IsoDate[] = [];
+  if (!last) return out;
+  for (let w = addDays(weekStartOf(today), 7); w <= last; w = addDays(w, 7)) {
+    if (!weekFullyOff(w, timeOff)) out.push(w);
+  }
+  return out;
+}
+
+/** Active weeks minus one expected deload per deloadEveryWeeks of them. */
+const trainingWeeksIn = (activeWeeks: number, deloadEveryWeeks: number) =>
+  activeWeeks - (deloadEveryWeeks > 0 ? Math.floor(activeWeeks / deloadEveryWeeks) : 0);
+
 /**
  * Training weeks left for a goal: weeks from the one after `today` through the quarter's
  * last training week (ramp-in weeks before the quarter count: they still build toward it),
  * minus weeks fully covered by time off, minus one expected deload per deloadEveryWeeks weeks.
  */
 export function trainingWeeksRemaining(quarter: QuarterId, today: IsoDate, timeOff: TimeOff[], deloadEveryWeeks: number): number {
-  const last = quarterWeeks(quarter).at(-1);
-  if (!last) return 0;
-  let weeks = 0;
-  for (let w = addDays(weekStartOf(today), 7); w <= last; w = addDays(w, 7)) {
-    if (!weekFullyOff(w, timeOff)) weeks++;
-  }
-  const deloads = deloadEveryWeeks > 0 ? Math.floor(weeks / deloadEveryWeeks) : 0;
-  return weeks - deloads;
+  return trainingWeeksIn(activeWeeksAhead(quarter, today, timeOff).length, deloadEveryWeeks);
+}
+
+/**
+ * The week the goal is projected reachable at the safe weekly rate: the first week after `today`
+ * by which enough training weeks (same counting as trainingWeeksRemaining) have passed, kept within
+ * the goal's quarter. The current week when already achieved; null without a current value or rate.
+ */
+function projectedAttemptWeek(
+  goal: Goal,
+  current: number | null,
+  maxSafe: number | null,
+  achieved: boolean,
+  today: IsoDate,
+  timeOff: TimeOff[],
+  deloadEveryWeeks: number,
+): IsoDate | null {
+  if (achieved) return weekStartOf(today);
+  if (current === null || maxSafe === null) return null;
+  const weeks = quarterWeeks(goal.quarter);
+  const [first, last] = [weeks[0], weeks[weeks.length - 1]];
+  const needed = maxSafe === 0 ? Infinity : Math.ceil(Math.abs(goal.target - current) / Math.abs(maxSafe) - 1e-9);
+  const active = activeWeeksAhead(goal.quarter, today, timeOff);
+  const ready = active.find((_, i) => trainingWeeksIn(i + 1, deloadEveryWeeks) >= needed) ?? last;
+  return ready < first ? first : ready;
 }
 
 function runMiles(logs: SessionLog[]): Array<{ date: IsoDate; mi: number }> {
@@ -173,6 +205,7 @@ export function assessGoals(input: {
     if (current === null) {
       return {
         ...base,
+        projectedAttemptWeek: null,
         requiredWeeklyChange: null,
         maxSafeWeeklyChange: null,
         status: "no_data",
@@ -181,6 +214,7 @@ export function assessGoals(input: {
     }
     const maxSafe = maxSafeWeeklyChange(goal, current, guardrails);
     const achieved = goal.direction === "up" ? current >= goal.target : current <= goal.target;
+    const projected = projectedAttemptWeek(goal, current, maxSafe, achieved, today, timeOff, guardrails.deloadEveryWeeks);
     const required = weeks > 0 ? round((goal.target - current) / weeks, 2) : null;
 
     let status: GoalAssessmentStatus;
@@ -196,6 +230,13 @@ export function assessGoals(input: {
       const safe = maxSafe === null ? "" : `; safe max is ${signed(maxSafe)}`;
       explanation = `Needs ${signed(required)} ${unit}/week over ${weeks} weeks${safe}.`;
     }
-    return { ...base, requiredWeeklyChange: required, maxSafeWeeklyChange: maxSafe, status, explanation };
+    return {
+      ...base,
+      requiredWeeklyChange: required,
+      maxSafeWeeklyChange: maxSafe,
+      projectedAttemptWeek: projected,
+      status,
+      explanation,
+    };
   });
 }
