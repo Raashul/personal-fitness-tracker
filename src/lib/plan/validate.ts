@@ -1,4 +1,5 @@
 import type {
+  Goal,
   Guardrails,
   GuardrailViolation,
   IsoDate,
@@ -15,6 +16,7 @@ import type {
 import { LiftKey } from "@/domain/types";
 import { addDays, weekDates, weekdayOf } from "@/lib/dates";
 import { weekFullyOff } from "./goals";
+import { markFor } from "./moments";
 import { PLAN_TUNING } from "./tuning";
 import { MOVEMENT_NAME, current1RM, maxOf } from "./strength";
 
@@ -243,6 +245,26 @@ function checkTimeOff(draft: WeekPlanDraft, timeOff: TimeOff[]): GuardrailViolat
   });
 }
 
+/** A lift or pull-up test for an active goal of the week's quarter must work up to the target. */
+function checkGoalTests(draft: WeekPlanDraft, goals: Goal[]): GuardrailViolation[] {
+  return goals
+    .filter((g) => g.kind === "lift_1rm" || g.kind === "pullup_reps")
+    .flatMap((goal) =>
+      draft.sessions.flatMap((s) => {
+        const mark = markFor(goal, undefined, s);
+        return mark?.state === "short"
+          ? [
+              {
+                code: "goal_test_short" as const,
+                date: s.date,
+                message: `${goal.label} test on ${s.date} tops out at ${fmt(mark.planned)}, below the ${fmt(goal.target)} goal; work up to ${fmt(goal.target)} on test days.`,
+              },
+            ]
+          : [];
+      }),
+    );
+}
+
 /**
  * Hard safety limits on an AI-built week. Returns [] when the plan is acceptable.
  * The AI layer regenerates on violations; this function never mutates the plan.
@@ -255,8 +277,9 @@ export function validateWeekPlan(input: {
   logs: SessionLog[];
   timeOff: TimeOff[];
   guardrails: Guardrails;
+  goals: Goal[]; // active goals; tests for the draft's quarter are checked against them
 }): GuardrailViolation[] {
-  const { draft, lastReview, records, logs, timeOff, guardrails } = input;
+  const { draft, lastReview, records, logs, timeOff, guardrails, goals } = input;
   // Keep only the live (highest) version of each earlier week, most recent first.
   const live = new Map<IsoDate, WeekPlan>();
   for (const w of input.previousWeeks) {
@@ -271,5 +294,6 @@ export function validateWeekPlan(input: {
     ...checkPullupsAndRuns(draft, previous, guardrails),
     ...checkDeload(draft, previous, timeOff, guardrails),
     ...checkTimeOff(draft, timeOff),
+    ...checkGoalTests(draft, goals),
   ];
 }

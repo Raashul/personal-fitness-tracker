@@ -6,7 +6,7 @@
 // reviewWeek({ plan, logs, today, previousReview }): WeekReview
 // assessGoals({ goals, records, logs, weights, timeOff, guardrails, today }): GoalAssessment[]
 // goalMoments({ goals, assessments, plans, today }): GoalMoment[]; sessionGoalMarks(session, goals, assessments): GoalMark[]
-// validateWeekPlan({ draft, previousWeeks, lastReview, records, logs, timeOff, guardrails }): GuardrailViolation[]
+// validateWeekPlan({ draft, previousWeeks, lastReview, records, logs, timeOff, guardrails, goals }): GuardrailViolation[]
 // weekLoad(sessions): WeekLoad; loadVsUsual(week, usual): number | null
 export { estimate1RM, best1RMFromSets } from "./strength";
 export { reviewWeek } from "./review";

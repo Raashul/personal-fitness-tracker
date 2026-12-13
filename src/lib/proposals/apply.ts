@@ -441,6 +441,7 @@ export async function replanWeeks(
         logs,
         timeOff,
         guardrails,
+        goals: context.goals,
       })
         .filter((v) => !(v.date && weeks[k].keptDates.has(v.date)))
         .map((v) => ({ ...v, weekStart: draft.weekStart }));

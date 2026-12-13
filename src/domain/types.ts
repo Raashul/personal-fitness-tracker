@@ -396,6 +396,7 @@ export interface GuardrailViolation {
     | "mileage_jump"
     | "deload_due" // no deload within deloadEveryWeeks
     | "time_off_conflict" // a session planned during time off
+    | "goal_test_short" // a goal lift or pull-up test that tops out below the target
     | "shape"; // not 7 days, dates outside the week, duplicate dates
   date: IsoDate | null;
   message: string;

@@ -12,6 +12,7 @@ import type {
   Weekday,
 } from "@/domain/types";
 import { addDays, planWindow, weekDates, weekdayOf, weekStartOf } from "@/lib/dates";
+import { goalMoments, type GoalMoment } from "@/lib/plan";
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -75,7 +76,7 @@ Bodyweight in lb. Date defaults to today. It never changes the plan.
 - set_time_off for trips, holidays, sickness or injury ranges ("away Dec 22-28").
 - update_split when the user wants a different weekly structure going forward.
 - replan when the user asks for a fresh plan or a change is too big for change_week (e.g. after a goal change, or "rebuild this week"). It rebuilds from that week through the end of the 3-week window.
-- If the user only asks a question ("what's today?", "how's my bench trending?"), answer from the context in text.`;
+- If the user only asks a question ("what's today?", "how's my bench trending?"), answer from the context in text. For "when do I go for my squat goal?" use GOAL ATTEMPTS: the planned day if there is one, else the projected week.`;
 
 export const PLANNER_SYSTEM = `You are the planning engine of a personal strength and running coach. You plan a block of consecutive training weeks for a single user (usually up to 3) and submit them all in one submit_plan call. Your plans are checked by hard guardrails in code, each week against the weeks before it, including your own earlier weeks in the block; a plan that breaks them is sent back to you with the violations, labelled by week.
 
@@ -99,7 +100,12 @@ export const PLANNER_SYSTEM = `You are the planning engine of a personal strengt
 - Missed or skipped sessions: no cramming, no doubling up. Pick up where the user actually is and recalculate the remaining progression so the goal is still reached over the remaining training weeks. If that would need jumps beyond the guardrails, keep within the guardrails and say in the summary that the goal is at risk.
 - Long run grows at most the guardrail % per week; total weekly mileage likewise. A missed long run is repeated, not skipped ahead.
 - Deload at least every N weeks (guardrails). In a deload week set isDeload true: about 60% of normal volume, weights around 85 to 90% of last week's, shorter runs.
-- In the last training week of a quarter, test the goal lifts and pull-ups (isTest true, critical true) and run a time trial or the race for race goals.
+
+# Goal attempts
+- Each goal's assessment gives a projected attempt week: the week the user is projected ready at the safe weekly rate. When that week falls in the weeks you are planning, plan the attempt in it, and keep the week before it light (deload-like volume, no new top weights).
+- Also test the goal lifts and pull-ups in the last training week of the goal's quarter, and run a time trial or the race for race goals. After a hit, keep building; that re-test is a bonus PR.
+- A goal test works up to the goal: warm-up singles, then the last single at the target (or the current best + 5 lb when the goal is already met). Pull-up tests: one max set aiming at the target reps. A test that tops out below the target is rejected by the guardrails.
+- Attempt days: isTest true on the test item, critical true on the session, and name it in the note ("Goal attempt: 225").
 
 # Critical sessions
 Set critical true on goal-critical sessions: 1RM or max tests, the peak long run of a block, the session right before a race, and a lift that was skipped or missed repeatedly. Everything else critical false.
@@ -173,7 +179,21 @@ function fmtAssessment(a: GoalAssessment | undefined): string {
   if (a.requiredWeeklyChange !== null) parts.push(`needs ${fmtNum(a.requiredWeeklyChange)}/wk`);
   if (a.maxSafeWeeklyChange !== null) parts.push(`max safe ${fmtNum(a.maxSafeWeeklyChange)}/wk`);
   parts.push(`${a.trainingWeeksRemaining} training wks left`);
+  if (a.projectedAttemptWeek !== null) parts.push(`projected attempt week ${a.projectedAttemptWeek}`);
   return `${parts.join(", ")}. ${a.explanation}`;
+}
+
+function fmtMoment(m: GoalMoment, unit: string): string {
+  switch (m.kind) {
+    case "attempt":
+      return `attempt planned ${short(m.date)} [sessionId ${m.sessionId}], top ${fmtGoalValue(m.planned, unit)}${m.alreadyMet ? " (goal already met: a hold/re-test)" : ""}`;
+    case "short_test":
+      return `SHORT: the test on ${short(m.date)} [sessionId ${m.sessionId}] tops out at ${fmtGoalValue(m.planned, unit)}, below the goal`;
+    case "missing":
+      return "MISSING: the quarter's last week is planned with no attempt";
+    case "projected":
+      return `not in the plan yet; projected ready the week of ${m.weekStart}`;
+  }
 }
 
 /** Compact, deterministic text view of everything the coach knows. */
@@ -207,6 +227,20 @@ export function serializeContext(ctx: CoachContext): string {
     lines.push(
       `- [goalId ${goal.id}] ${goal.quarter} ${goal.label} (${goal.kind}${extra ? `, ${extra}` : ""}): ${goal.baseline === null ? "unknown" : fmtGoalValue(goal.baseline, goal.unit)} -> ${fmtGoalValue(goal.target, goal.unit)}, ${goal.direction}. ${fmtAssessment(a)}`,
     );
+  }
+
+  const moments = goalMoments({
+    goals: ctx.goals,
+    assessments: ctx.assessments,
+    plans: [ctx.currentWeek, ...ctx.upcomingWeeks].filter((w): w is WeekPlan => w !== null),
+    today: ctx.today,
+  });
+  if (moments.length) {
+    lines.push("", "GOAL ATTEMPTS:");
+    for (const m of moments) {
+      const goal = ctx.goals.find((g) => g.id === m.goalId)!;
+      lines.push(`- ${goal.quarter} ${goal.label} ${fmtGoalValue(goal.target, goal.unit)}: ${fmtMoment(m, goal.unit)}`);
+    }
   }
 
   if (ctx.goalChanges.length) {

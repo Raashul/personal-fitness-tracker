@@ -1,4 +1,14 @@
-import type { Goal, GoalAssessment, GoalKind, IsoDate, PlannedItem, PlannedSession, WeekPlan } from "@/domain/types";
+import type {
+  Goal,
+  GoalAssessment,
+  GoalKind,
+  IsoDate,
+  PlannedItem,
+  PlannedSession,
+  PlannedSessionDraft,
+  SessionStatus,
+  WeekPlan,
+} from "@/domain/types";
 import { quarterWeeks, trainingQuarterOf } from "@/lib/dates";
 import { maxOf } from "./strength";
 import { PLAN_TUNING } from "./tuning";
@@ -55,7 +65,11 @@ const reaches = (goal: Goal, value: number) => (goal.direction === "up" ? value 
  * The goal's mark on one session, if any. A session only counts for goals of its own training
  * quarter. An already-met goal is only marked by a test, so ordinary heavy days stay plain.
  */
-function markFor(goal: Goal, assessment: GoalAssessment | undefined, session: PlannedSession): GoalMark | null {
+export function markFor(
+  goal: Goal,
+  assessment: GoalAssessment | undefined,
+  session: PlannedSessionDraft & { status?: SessionStatus },
+): GoalMark | null {
   const offer = OFFERS[goal.kind];
   if (!offer || goal.status !== "active" || trainingQuarterOf(session.date) !== goal.quarter) return null;
   const alreadyMet = assessment?.status === "achieved";

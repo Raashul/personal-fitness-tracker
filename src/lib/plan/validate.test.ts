@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { GuardrailViolation, PersonalRecord, PlannedItem, SessionLog, TimeOff, WeekPlan, WeekReview } from "@/domain/types";
+import type { Goal, GuardrailViolation, PersonalRecord, PlannedItem, SessionLog, TimeOff, WeekPlan, WeekReview } from "@/domain/types";
 import { validateWeekPlan } from "./index";
-import { G, lift, log, loggedLift, record, run, sets, week } from "./test-fixtures";
+import { G, goal, lift, log, loggedLift, record, run, sets, week } from "./test-fixtures";
 
 const PREV = "2026-12-06";
 const DRAFT = "2026-12-13";
@@ -30,7 +30,14 @@ const RECORDS = [record("bench_1rm", 245), record("squat_1rm", 315)];
 
 function validate(
   draft: WeekPlan,
-  opts: { previousWeeks?: WeekPlan[]; lastReview?: WeekReview | null; records?: PersonalRecord[]; logs?: SessionLog[]; timeOff?: TimeOff[] } = {},
+  opts: {
+    previousWeeks?: WeekPlan[];
+    lastReview?: WeekReview | null;
+    records?: PersonalRecord[];
+    logs?: SessionLog[];
+    timeOff?: TimeOff[];
+    goals?: Goal[];
+  } = {},
 ): GuardrailViolation[] {
   return validateWeekPlan({
     draft,
@@ -40,6 +47,7 @@ function validate(
     logs: opts.logs ?? [],
     timeOff: opts.timeOff ?? [],
     guardrails: G,
+    goals: opts.goals ?? [],
   });
 }
 
@@ -210,5 +218,30 @@ describe("validateWeekPlan", () => {
     expect(codes(v)).toEqual(["time_off_conflict", "time_off_conflict", "time_off_conflict"]);
     expect(v.map((x) => x.date)).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
     expect(v[0].message).toBe('"run" on 2026-12-14 falls in time off (travel, 2026-12-14 to 2026-12-18); make it Rest.');
+  });
+
+  describe("goal_test_short", () => {
+    const squatGoal = (over: Partial<Goal> = {}) => goal({ kind: "lift_1rm", lift: "squat", target: 225, quarter: "2026-Q4", label: "Squat 1RM", ...over });
+    const pullupGoal = goal({ kind: "pullup_reps", target: 12, unit: "reps", quarter: "2026-Q4", label: "Pull-ups" });
+    const squatTest = (...weights: number[]) => lift("squat", weights.map((w) => ({ weightLb: w, reps: 1 })), true);
+
+    it("rejects a goal lift test that tops out below the target", () => {
+      const v = validate(goodDraft({ extra: [squatTest(165, 180, 190)] }), { goals: [squatGoal()] });
+      expect(codes(v)).toEqual(["goal_test_short"]);
+      expect(v[0]).toMatchObject({ date: DRAFT, message: expect.stringContaining("tops out at 190, below the 225 goal") });
+    });
+
+    it("rejects a short pull-up test", () => {
+      const v = validate(goodDraft({ pullups: [lift("pullup", sets(null, 10), true)] }), { goals: [pullupGoal] });
+      expect(codes(v)).toEqual(["goal_test_short"]);
+    });
+
+    it("accepts tests that reach the target, and ignores other quarters, inactive goals and non-tests", () => {
+      expect(validate(goodDraft({ extra: [squatTest(205, 215, 225)] }), { goals: [squatGoal()] })).toEqual([]);
+      const short = goodDraft({ extra: [squatTest(190)] });
+      expect(validate(short, { goals: [squatGoal({ quarter: "2027-Q1" })] })).toEqual([]);
+      expect(validate(short, { goals: [squatGoal({ status: "dropped" })] })).toEqual([]);
+      expect(validate(goodDraft(), { goals: [squatGoal(), pullupGoal] })).toEqual([]);
+    });
   });
 });
