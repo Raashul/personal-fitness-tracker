@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { QuarterId as QuarterIdSchema, type Goal, type GoalAssessment, type QuarterId } from "@/domain/types";
+import { QuarterId as QuarterIdSchema, type Goal, type GoalAssessment, type IsoDate, type QuarterId } from "@/domain/types";
 import {
   describeGoalChange,
   formatGoalValue,
+  formatMarkValue,
   formatShortDate,
+  goalCountdown,
   goalGroup,
   goalProgress,
   isoDateInZone,
   type GoalGroup,
 } from "@/components/format";
+import { dayLabel, momentFix, QuickReply } from "@/components/goal-moment";
 import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
-import { Card, Chip, ProgressBar, ScreenHeader, ScreenSkeleton, SectionLabel, type Tone } from "@/components/ui";
-import { listGoalChanges, listGoals, listLogs, listRecords, listTimeOff, listWeights } from "@/db/repo";
-import { addDays, quarterEnd, quarterOf } from "@/lib/dates";
-import { assessGoals } from "@/lib/plan";
-import { firstParam, loadBase, type SearchParams } from "../_lib/load";
+import { QuarterTimeline, type TimelineMarker } from "@/components/quarter-timeline";
+import { Card, Chip, ProgressBar, ScreenHeader, ScreenSkeleton, SectionLabel, type ChipTone, type Tone } from "@/components/ui";
+import { listGoalChanges, listGoals, listLogs, listRecords, listTimeOff, listWeekPlans, listWeights } from "@/db/repo";
+import { addDays, planWindow, PLAN_HORIZON_WEEKS, quarterEnd, quarterOf } from "@/lib/dates";
+import { assessGoals, goalMoments, type GoalMoment } from "@/lib/plan";
+import { firstParam, GOAL_LOOKBACK_DAYS, loadBase, type SearchParams } from "../_lib/load";
 
 export const metadata: Metadata = { title: "Goals · Coach" };
 
@@ -48,19 +52,22 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
   const parsed = QuarterIdSchema.safeParse(firstParam(sp.q));
   const quarter = parsed.success ? parsed.data : defaultQuarter(today);
   const year = Number(quarter.slice(0, 4));
-  const since = addDays(today, -7 * 16);
+  const since = addDays(today, -GOAL_LOOKBACK_DAYS);
+  const window = planWindow(today);
 
-  const [allGoals, changes, records, logs, weights, timeOff] = await Promise.all([
+  const [allGoals, changes, records, logs, weights, timeOff, plans] = await Promise.all([
     listGoals(db, { quarter, includeInactive: true }),
     listGoalChanges(db, { quarter, limit: 30 }),
     listRecords(db),
     listLogs(db, since, today),
     listWeights(db, since, today),
     listTimeOff(db, since, quarterEnd(quarter)),
+    listWeekPlans(db, window[0], window[PLAN_HORIZON_WEEKS - 1]),
   ]);
   const goals = allGoals.filter((g) => g.status !== "replaced" && g.status !== "dropped");
+  const active = goals.filter((g) => g.status === "active");
   const assessments = assessGoals({
-    goals: goals.filter((g) => g.status === "active"),
+    goals: active,
     records,
     logs,
     weights,
@@ -69,6 +76,7 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
     today,
   });
   const byGoal = new Map(assessments.map((a) => [a.goalId, a]));
+  const momentByGoal = new Map(goalMoments({ goals: active, assessments, plans, today }).map((m) => [m.goalId, m]));
 
   return (
     <>
@@ -125,7 +133,7 @@ async function GoalsScreen({ searchParams }: { searchParams: SearchParams }) {
                 <ul className="flex flex-col gap-2.5">
                   {inGroup.map((g) =>
                     g.result === null ? (
-                      <GoalRow key={g.id} goal={g} assessment={byGoal.get(g.id)} />
+                      <GoalRow key={g.id} goal={g} assessment={byGoal.get(g.id)} moment={momentByGoal.get(g.id)} today={today} />
                     ) : (
                       <ClosedGoalRow key={g.id} goal={g} result={g.result} />
                     ),
@@ -186,25 +194,92 @@ const STATUS: Record<GoalAssessment["status"], { label: string; tone: Tone | "mu
   no_data: { label: "No data", tone: "muted" },
 };
 
-function GoalRow({ goal, assessment }: { goal: Goal; assessment: GoalAssessment | undefined }) {
+/** The header tag of a goal with a moment: the attempt date, or what's wrong with its test. */
+function momentChip(moment: GoalMoment | undefined, today: IsoDate): { label: string; tone: ChipTone } | null {
+  switch (moment?.kind) {
+    case "attempt": {
+      const { n, unit } = goalCountdown(today, moment.date);
+      return { label: `${dayLabel(moment.date)} · ${n === 0 ? "today" : `${n} ${unit}`}`, tone: moment.alreadyMet ? "accent" : "goal" };
+    }
+    case "short_test":
+      return { label: "Short test", tone: "warn" };
+    case "missing":
+      return { label: "No attempt", tone: "warn" };
+    default:
+      return null;
+  }
+}
+
+/** The solid ◆ on the quarter timeline: the planned day, the short test, or the projected week. */
+function attemptMarker(goal: Goal, moment: GoalMoment | undefined): TimelineMarker | null {
+  switch (moment?.kind) {
+    case "attempt":
+      return { date: moment.date, label: formatShortDate(moment.date), tone: "accent" };
+    case "short_test":
+      return { date: moment.date, label: `test ${formatMarkValue(moment.planned, goal.unit)}`, tone: "warn" };
+    case "projected":
+      return { date: moment.weekStart, label: `attempt ~${formatShortDate(moment.weekStart)}`, tone: "accent" };
+    default:
+      return null;
+  }
+}
+
+/** One line under the goal on when it gets attempted. */
+function momentLine(goal: Goal, moment: GoalMoment | undefined): string | null {
+  const target = formatMarkValue(goal.target, goal.unit);
+  switch (moment?.kind) {
+    case "attempt":
+      return moment.alreadyMet
+        ? `Re-test planned ${dayLabel(moment.date)}: goal already met.`
+        : `Attempt planned ${dayLabel(moment.date)}: work up to ${target}.`;
+    case "short_test":
+      return `The ${dayLabel(moment.date)} test tops out at ${formatMarkValue(moment.planned, goal.unit)}, short of ${target}.`;
+    case "missing":
+      return `No ${target} attempt planned before ${goal.quarter.slice(5)} ends.`;
+    case "projected":
+      return `Projected ready the week of ${formatShortDate(moment.weekStart)}; the coach plans the attempt then.`;
+    default:
+      return null;
+  }
+}
+
+function GoalRow({
+  goal,
+  assessment,
+  moment,
+  today,
+}: {
+  goal: Goal;
+  assessment: GoalAssessment | undefined;
+  moment: GoalMoment | undefined;
+  today: IsoDate;
+}) {
   const status = goal.status === "achieved" ? "achieved" : (assessment?.status ?? "no_data");
   const { label, tone } = STATUS[status];
   const current = assessment?.current ?? null;
   const progress = status === "achieved" ? 1 : goalProgress(goal.baseline, goal.target, current);
   const atRisk = status === "at_risk";
-  const replies = atRisk
-    ? [
-        ["Extend it", `My ${goal.label} goal is at risk. Let's extend the deadline.`],
-        ["Lower it", `My ${goal.label} goal is at risk. Let's lower the target.`],
-        ["Steeper plan", `My ${goal.label} goal is at risk. Give me the steeper plan, within the guardrails.`],
-      ]
-    : [];
+  const fix = moment ? momentFix(goal, moment) : null;
+  const warn = atRisk || fix !== null;
+  const chip = momentChip(moment, today) ?? { label, tone };
+  const glow = moment?.kind === "attempt" && !moment.alreadyMet;
+  const line = momentLine(goal, moment);
+  const replies = [
+    ...(fix ? [[fix.label, fix.prefill]] : []),
+    ...(atRisk
+      ? [
+          ["Extend it", `My ${goal.label} goal is at risk. Let's extend the deadline.`],
+          ["Lower it", `My ${goal.label} goal is at risk. Let's lower the target.`],
+          ["Steeper plan", `My ${goal.label} goal is at risk. Give me the steeper plan, within the guardrails.`],
+        ]
+      : []),
+  ];
 
   return (
-    <Card as="li" tone={atRisk ? "warn" : "default"}>
+    <Card as="li" tone={warn ? "warn" : "default"} className={glow ? "goal-glow" : ""}>
       <div className="flex items-start justify-between gap-3">
         <p className="text-sm font-medium text-muted">{goal.label}</p>
-        <Chip tone={tone}>{label}</Chip>
+        <Chip tone={chip.tone}>{chip.label}</Chip>
       </div>
       <p className="num mt-1 text-3xl font-semibold tracking-tight">
         <span className={current === null ? "text-label" : "text-ink"}>
@@ -214,19 +289,21 @@ function GoalRow({ goal, assessment }: { goal: Goal; assessment: GoalAssessment 
         <span className={atRisk ? "text-warn" : "text-accent"}>{formatGoalValue(goal.target, goal.unit)}</span>
       </p>
       <GoalBar goal={goal} value={progress} tone={atRisk ? "warn" : "accent"} />
+      <QuarterTimeline
+        quarter={goal.quarter}
+        today={today}
+        attempt={attemptMarker(goal, moment)}
+        lastWeekLabel={moment?.kind === "missing" ? "no attempt" : "quarter test"}
+      />
       {assessment?.explanation ? (
         <p className={`mt-2 text-sm ${atRisk ? "text-warn" : "text-muted"}`}>{assessment.explanation}</p>
       ) : null}
+      {line ? <p className={`mt-1 text-sm ${fix ? "text-warn" : "text-muted"}`}>{line}</p> : null}
       {replies.length > 0 ? (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Quick replies">
           {replies.map(([text, prefill]) => (
             <li key={text}>
-              <Link
-                href={`/chat?prefill=${encodeURIComponent(prefill)}`}
-                className="inline-flex min-h-11 items-center rounded-full border border-warn-line px-4 text-sm font-medium text-warn hover:bg-warn-surface"
-              >
-                {text}
-              </Link>
+              <QuickReply label={text} prefill={prefill} />
             </li>
           ))}
         </ul>

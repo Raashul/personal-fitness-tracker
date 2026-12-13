@@ -45,6 +45,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Goal attempt day: a lime rail on a day row, a glow around a card. */
+.goal-rail {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+.goal-glow {
+  box-shadow:
+    0 0 0 1px var(--color-accent),
+    0 0 22px -6px color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
 @keyframes typing-dot {
   0%,
   80%,

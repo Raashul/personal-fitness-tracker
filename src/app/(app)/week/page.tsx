@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { IsoDate as IsoDateSchema, type IsoDate, type SessionLog, type WeekPlan } from "@/domain/types";
+import {
+  IsoDate as IsoDateSchema,
+  type Goal,
+  type GoalAssessment,
+  type IsoDate,
+  type SessionLog,
+  type WeekPlan,
+} from "@/domain/types";
 import {
   dayStatus,
   formatWeekRange,
@@ -12,11 +19,12 @@ import {
 import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Card, ScreenHeader, ScreenSkeleton } from "@/components/ui";
+import { GoalStrip } from "@/components/week/goal-strip";
 import { WeekCard, type WeekView } from "@/components/week/week-card";
 import { listLogs, listWeekPlans } from "@/db/repo";
 import { addDays, weekStartOf } from "@/lib/dates";
-import { isHeavyWeek, loadVsUsual, reviewWeek, weekLoad, type WeekLoad } from "@/lib/plan";
-import { firstParam, loadBase, type SearchParams } from "../_lib/load";
+import { isHeavyWeek, loadVsUsual, reviewWeek, sessionGoalMarks, weekLoad, type WeekLoad } from "@/lib/plan";
+import { firstParam, loadBase, loadGoalMoments, type SearchParams } from "../_lib/load";
 
 export const metadata: Metadata = { title: "Week · Coach" };
 
@@ -46,10 +54,11 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
   const lastWeek = addDays(firstWeek, 7 * (WEEKS_SHOWN - 1));
   const currentWeek = weekStartOf(today);
 
-  const [plans, baselinePlans, logs] = await Promise.all([
+  const [plans, baselinePlans, logs, goalState] = await Promise.all([
     listWeekPlans(db, firstWeek, lastWeek),
     listWeekPlans(db, addDays(currentWeek, -7 * BASELINE_WEEKS), currentWeek),
     listLogs(db, firstWeek, addDays(lastWeek, 6)),
+    loadGoalMoments(db, settings, today),
   ]);
   const usual = baselinePlans.filter((p) => !p.isDeload).map((p) => weekLoad(p.sessions));
   const weeks = Array.from({ length: WEEKS_SHOWN }, (_, i) => {
@@ -61,6 +70,8 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
       usual,
       today,
       timezone: settings.timezone,
+      goals: goalState.goals,
+      assessments: goalState.assessments,
     });
   });
 
@@ -96,6 +107,7 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
         right={nav}
       />
       <div className="flex flex-col gap-3 px-5 pb-6">
+        <GoalStrip goals={goalState.goals} moments={goalState.moments} today={today} />
         {plans.length === 0 ? (
           <Card>
             <p className="text-sm text-muted">
@@ -121,6 +133,8 @@ function weekView(input: {
   usual: WeekLoad[];
   today: IsoDate;
   timezone: string;
+  goals: Goal[];
+  assessments: GoalAssessment[];
 }): WeekView {
   const { weekStart, plan, today } = input;
   const weekEnd = addDays(weekStart, 6);
@@ -151,6 +165,7 @@ function weekView(input: {
           session: s,
           isToday: s.date === today,
           shortfallNotes,
+          goals: sessionGoalMarks(s, input.goals, input.assessments),
           status: dayStatus({
             status: r?.status ?? s.status,
             kind: s.kind,

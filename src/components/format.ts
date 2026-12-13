@@ -14,6 +14,7 @@ import type {
   TrackedMovement,
 } from "@/domain/types";
 import {
+  daysBetween,
   quarterWeeks,
   trainingQuarterOf,
   weekNumberInQuarter,
@@ -299,6 +300,19 @@ export function goalProgress(baseline: number | null, target: number, current: n
   const span = target - baseline;
   if (span === 0) return current === target ? 1 : 0;
   return Math.min(1, Math.max(0, (current - baseline) / span));
+}
+
+/** A goal value on a tag: bare pounds ("225"), other units in full ("12 reps", "13.1 mi"). */
+export function formatMarkValue(value: number, unit: GoalUnit): string {
+  return unit === "lb" ? formatNumber(value, 1) : formatGoalValue(value, unit);
+}
+
+/** Time left to a goal moment: days within two weeks, whole weeks beyond. */
+export function goalCountdown(today: IsoDate, date: IsoDate): { n: number; unit: string } {
+  const days = Math.max(0, daysBetween(today, date));
+  if (days <= 14) return { n: days, unit: days === 1 ? "day" : "days" };
+  const weeks = Math.round(days / 7);
+  return { n: weeks, unit: weeks === 1 ? "wk" : "wks" };
 }
 
 export type GoalGroup = "Strength" | "Running" | "Body weight";

@@ -24,11 +24,15 @@ export function Card({
   return <As className={`rounded-2xl border p-4 ${CARD_TONE[tone]} ${className}`}>{children}</As>;
 }
 
-const CHIP_TONE: Record<Tone | "muted", string> = {
+/** "goal" is the solid lime tag of a goal attempt day. */
+export type ChipTone = Tone | "muted" | "goal";
+
+const CHIP_TONE: Record<ChipTone, string> = {
   default: "border-line text-ink",
   muted: "border-line text-muted",
   accent: "border-accent-line bg-accent-surface text-accent",
   warn: "border-warn-line bg-warn-surface text-warn",
+  goal: "border-accent bg-accent font-semibold text-on-accent",
 };
 
 export function Chip({
@@ -37,7 +41,7 @@ export function Chip({
   className = "",
 }: {
   children: ReactNode;
-  tone?: Tone | "muted";
+  tone?: ChipTone;
   className?: string;
 }) {
   return (
