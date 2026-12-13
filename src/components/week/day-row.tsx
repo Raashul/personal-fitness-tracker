@@ -45,8 +45,8 @@ export function DayRow({ session, status, shortfallNotes, isToday }: DayRowData)
           </span>
         ) : null}
       </span>
-      <span className="flex items-center gap-2">
-        {headline ? <span className="num whitespace-nowrap text-sm text-muted">{headline}</span> : null}
+      <span className="flex min-w-0 items-center gap-2">
+        {headline ? <span className="num max-w-36 truncate text-sm text-muted">{headline}</span> : null}
         {status !== "rest" && status !== "planned" ? <StatusBadge status={status} /> : null}
       </span>
     </>

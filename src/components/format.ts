@@ -379,8 +379,13 @@ export function sessionHeadline(items: PlannedItem[]): string | null {
   const first = items[0];
   if (!first) return null;
   switch (first.type) {
-    case "strength":
-      return formatSets(first.sets);
+    case "strength": {
+      // A ramp to a top set ("135 × 3 / 155 × 2 / … / 185 × 1") is too long for a row; name the top set.
+      const weights = new Set(first.sets.map((x) => x.weightLb));
+      if (weights.size <= 1) return formatSets(first.sets);
+      const top = first.sets.reduce((a, b) => ((b.weightLb ?? 0) > (a.weightLb ?? 0) ? b : a));
+      return `top ${formatSets([top])}`;
+    }
     case "run":
       return `${formatNumber(first.distanceMi)} mi`;
     case "accessory":

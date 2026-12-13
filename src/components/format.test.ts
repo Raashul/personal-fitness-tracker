@@ -221,6 +221,8 @@ describe("week rows", () => {
     expect(sessionHeadline([longRun])).toBe("8 mi");
     expect(sessionHeadline([{ type: "accessory", exercise: "Rows", prescription: "3 × 10" }])).toBe("3 × 10");
     expect(sessionHeadline([])).toBeNull();
+    const ramp: PlannedItem = { type: "strength", exercise: "Squat", movement: "squat", sets: [...sets(135, 3), ...sets(155, 2), ...sets(185, 1)], isTest: true };
+    expect(sessionHeadline([ramp])).toBe("top 185 × 1");
   });
 
   it("signs the load against the usual", () => {
