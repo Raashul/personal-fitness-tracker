@@ -374,6 +374,31 @@ export function shortfallNote(movement: TrackedMovement, planned: SetSpec[], act
   return `${MOVEMENT_LABEL[movement]} ${formatLoggedSets(actual)} (planned ${formatSets(planned)})`;
 }
 
+/** The number a day row leads with, from its first item: "190 × 5 × 3", "8 mi", "3 × 12". */
+export function sessionHeadline(items: PlannedItem[]): string | null {
+  const first = items[0];
+  if (!first) return null;
+  switch (first.type) {
+    case "strength": {
+      // A ramp to a top set ("135 × 3 / 155 × 2 / … / 185 × 1") is too long for a row; name the top set.
+      const weights = new Set(first.sets.map((x) => x.weightLb));
+      if (weights.size <= 1) return formatSets(first.sets);
+      const top = first.sets.reduce((a, b) => ((b.weightLb ?? 0) > (a.weightLb ?? 0) ? b : a));
+      return `top ${formatSets([top])}`;
+    }
+    case "run":
+      return `${formatNumber(first.distanceMi)} mi`;
+    case "accessory":
+      return first.prescription;
+  }
+}
+
+/** A week's load against the usual: "+16%", "−36%", "0%", or "—" with no baseline. */
+export function formatVsUsual(pct: number | null): string {
+  if (pct === null) return "—";
+  return pct > 0 ? `+${pct}%` : pct < 0 ? `−${-pct}%` : "0%";
+}
+
 /** Prefix for the week's coach summary: "Replanned Sunday", "Updated in chat", … */
 export function planSourceLabel(source: PlanSource, createdAt: string, timezone: string): string {
   switch (source) {

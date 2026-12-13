@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, type ChatMessage, type CoachContext, type PlannedSession, type WeekPlanDraft } from "@/domain/types";
-import { followUpAfterApply, generateWeekPlan, runChatTurn, setAnthropicClient } from "./index";
+import { followUpAfterApply, generateWeekPlans, runChatTurn, setAnthropicClient, type PlanViolation } from "./index";
+import { weekDates } from "@/lib/dates";
 import type { ClaudeMessage, CreateParams } from "./client";
 
 // ---------------------------------------------------------------- fixtures
@@ -36,7 +37,7 @@ const context: CoachContext = {
   goals: [],
   goalChanges: [],
   assessments: [],
-  upcomingWeek: null,
+  upcomingWeeks: [],
   currentWeek: {
     id: "plan-1",
     weekStart: WEEK,
@@ -238,74 +239,114 @@ describe("runChatTurn", () => {
   });
 });
 
-// ---------------------------------------------------------------- generateWeekPlan
+// ---------------------------------------------------------------- generateWeekPlans
 
-function weekDraft(benchWeight: number): WeekPlanDraft {
-  const days = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"];
+const NEXT = "2026-12-20";
+const AFTER = "2026-12-27";
+
+function weekDraft(benchWeight: number, weekStart = NEXT): WeekPlanDraft {
   return {
-    weekStart: "2026-12-21",
+    weekStart,
     isDeload: false,
     summary: "Clean week, bench moves up.",
-    sessions: days.map((date, i) => ({
+    sessions: weekDates(weekStart).map((date, i) => ({
       date,
-      kind: i === 0 ? "strength" : "rest",
-      title: i === 0 ? "Chest + Tri" : "Rest",
-      items: i === 0 ? [{ type: "strength", exercise: "Bench press", movement: "bench", sets: [{ weightLb: benchWeight, reps: 5 }], isTest: false }] : [],
+      kind: i === 1 ? "strength" : "rest",
+      title: i === 1 ? "Chest + Tri" : "Rest",
+      items: i === 1 ? [{ type: "strength", exercise: "Bench press", movement: "bench", sets: [{ weightLb: benchWeight, reps: 5 }], isTest: false }] : [],
       note: null,
       critical: false,
     })),
   };
 }
+const bench = (d: WeekPlanDraft) => {
+  const top = d.sessions[1].items[0];
+  return top.type === "strength" ? (top.sets[0].weightLb ?? 0) : 0;
+};
+const plan = (...weeks: WeekPlanDraft[]) => ({ weeks });
+const toolResult = (p: CreateParams) => (lastMessage(p).content as unknown as Array<Record<string, unknown>>)[0];
 
-describe("generateWeekPlan", () => {
-  it("regenerates with the violations fed back until the plan passes", async () => {
-    const create = mockReplies(reply([tool("submit_week_plan", weekDraft(240), "tu_a")]), reply([tool("submit_week_plan", weekDraft(215), "tu_b")]));
-    const validate = vi.fn((d: WeekPlanDraft) => {
-      const top = d.sessions[0].items[0];
-      return top.type === "strength" && top.sets[0].weightLb! > 215
-        ? [{ code: "lift_jump" as const, date: "2026-12-21", message: "bench +35 lb, max +10" }]
-        : [];
-    });
-    const res = await generateWeekPlan({ weekStart: "2026-12-21", reason: "weekly", context, validate });
+describe("generateWeekPlans", () => {
+  it("submits every requested week in one call and feeds violations back with their week", async () => {
+    const create = mockReplies(
+      reply([tool("submit_plan", plan(weekDraft(215), weekDraft(240, AFTER)), "tu_a")]),
+      reply([tool("submit_plan", plan(weekDraft(215), weekDraft(225, AFTER)), "tu_b")]),
+    );
+    const validate = vi.fn((drafts: WeekPlanDraft[]): PlanViolation[] =>
+      drafts.flatMap((d, i) =>
+        i > 0 && bench(d) - bench(drafts[i - 1]) > 10
+          ? [{ weekStart: d.weekStart, code: "lift_jump" as const, date: d.sessions[1].date, message: "bench +25 lb, max +10" }]
+          : [],
+      ),
+    );
+    const res = await generateWeekPlans({ weekStarts: [NEXT, AFTER], reason: "weekly review", context, validate });
 
     expect(create).toHaveBeenCalledTimes(2);
-    expect(validate).toHaveBeenCalledTimes(2);
     expect(res.attempts).toBe(2);
     expect(res.violations).toEqual([]);
-    expect(res.draft.sessions).toHaveLength(7);
-    const feedback = (lastMessage(calls[1]).content as unknown as Array<Record<string, unknown>>)[0];
+    expect(res.drafts.map((d) => [d.weekStart, bench(d)])).toEqual([
+      [NEXT, 215],
+      [AFTER, 225],
+    ]);
+    expect(calls[0].tools).toEqual([expect.objectContaining({ name: "submit_plan" })]);
+    expect(calls[0].max_tokens).toBe(16000);
+    const feedback = toolResult(calls[1]);
     expect(feedback.tool_use_id).toBe("tu_a");
-    expect(String(feedback.content)).toContain("lift_jump");
-    expect(String(feedback.content)).toContain("bench +35 lb");
-    // The request names the week, its weekdays and the reason.
-    const first = String(calls[0].messages[0].content);
-    expect(first).toContain("Monday 2026-12-21");
-    expect(first).toContain("Reason for this plan: weekly");
+    expect(String(feedback.content)).toContain(`week of ${AFTER} [lift_jump] 2026-12-28: bench +25 lb`);
+    const request = String(calls[0].messages[0].content);
+    expect(request).toContain(`## Week of ${NEXT}`);
+    expect(request).toContain(`## Week of ${AFTER}`);
+    expect(request).toContain("Monday 2026-12-28");
+    expect(request).toContain("Reason for this plan: weekly review");
+  });
+
+  it("rejects a submission whose weeks don't match the request, then accepts the fixed one in order", async () => {
+    mockReplies(
+      reply([tool("submit_plan", plan(weekDraft(215)), "tu_a")]),
+      reply([tool("submit_plan", plan(weekDraft(215), weekDraft(215, "2027-01-03")), "tu_b")]),
+      reply([tool("submit_plan", plan(weekDraft(220, AFTER), weekDraft(215)), "tu_c")]),
+    );
+    const res = await generateWeekPlans({ weekStarts: [NEXT, AFTER], reason: "weekly", context, validate: () => [] });
+    expect(res.attempts).toBe(3);
+    expect(res.drafts.map((d) => d.weekStart)).toEqual([NEXT, AFTER]);
+    expect(toolResult(calls[1])).toMatchObject({ tool_use_id: "tu_a", is_error: true });
+    expect(String(toolResult(calls[1]).content)).toContain(`Missing: ${AFTER}`);
+    expect(String(toolResult(calls[2]).content)).toContain("Not requested: 2027-01-03");
+  });
+
+  it("tells the planner to keep the user's own edits to a projected week", async () => {
+    mockReplies(reply([tool("submit_plan", plan(weekDraft(215)))]));
+    if (!context.currentWeek) throw new Error("fixture needs a current week");
+    const edited = { ...context.currentWeek, id: "plan-2", weekStart: NEXT, version: 3, source: "chat_change" as const };
+    await generateWeekPlans({ weekStarts: [NEXT], reason: "weekly", context: { ...context, upcomingWeeks: [edited] }, validate: () => [] });
+    const request = String(calls[0].messages[0].content);
+    expect(request).toContain("Existing plan: v3 (chat_change)");
+    expect(request).toContain("keep their day layout and changes");
+    expect(systemText(calls[0])).toContain("UPCOMING WEEK PLAN (week of 2026-12-20) (weekStart 2026-12-20");
   });
 
   it("stops after 3 attempts and returns the remaining violations", async () => {
     const create = mockReplies(
-      reply([tool("submit_week_plan", weekDraft(260))]),
-      reply([tool("submit_week_plan", weekDraft(255))]),
-      reply([tool("submit_week_plan", weekDraft(250))]),
+      reply([tool("submit_plan", plan(weekDraft(260)))]),
+      reply([tool("submit_plan", plan(weekDraft(255)))]),
+      reply([tool("submit_plan", plan(weekDraft(250)))]),
     );
-    const violation = { code: "lift_jump" as const, date: null, message: "too heavy" };
-    const res = await generateWeekPlan({ weekStart: "2026-12-21", reason: "weekly", context, validate: () => [violation] });
+    const violation: PlanViolation = { weekStart: NEXT, code: "lift_jump", date: null, message: "too heavy" };
+    const res = await generateWeekPlans({ weekStarts: [NEXT], reason: "weekly", context, validate: () => [violation] });
     expect(create).toHaveBeenCalledTimes(3);
     expect(res.attempts).toBe(3);
     expect(res.violations).toEqual([violation]);
-    const top = res.draft.sessions[0].items[0];
-    expect(top.type === "strength" && top.sets[0].weightLb).toBe(250);
+    expect(bench(res.drafts[0])).toBe(250);
   });
 
   it("counts a schema-invalid plan or a missing tool call as an attempt", async () => {
-    const broken = { ...weekDraft(215), weekStart: "next monday" };
-    mockReplies(reply([text("Here's the plan...")]), reply([tool("submit_week_plan", broken)]), reply([tool("submit_week_plan", weekDraft(215))]));
-    const res = await generateWeekPlan({ weekStart: "2026-12-21", reason: "weekly", context, validate: () => [] });
+    const broken = { ...weekDraft(215), weekStart: "next sunday" };
+    mockReplies(reply([text("Here's the plan...")]), reply([tool("submit_plan", plan(broken))]), reply([tool("submit_plan", plan(weekDraft(215)))]));
+    const res = await generateWeekPlans({ weekStarts: [NEXT], reason: "weekly", context, validate: () => [] });
     expect(res.attempts).toBe(3);
     expect(res.violations).toEqual([]);
-    expect(String(lastMessage(calls[1]).content)).toContain("submit_week_plan");
-    const schemaError = (lastMessage(calls[2]).content as unknown as Array<Record<string, unknown>>)[0];
+    expect(String(lastMessage(calls[1]).content)).toContain("submit_plan");
+    const schemaError = toolResult(calls[2]);
     expect(schemaError.is_error).toBe(true);
     expect(String(schemaError.content)).toContain("weekStart");
   });

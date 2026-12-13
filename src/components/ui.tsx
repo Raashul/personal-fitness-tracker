@@ -31,10 +31,18 @@ const CHIP_TONE: Record<Tone | "muted", string> = {
   warn: "border-warn-line bg-warn-surface text-warn",
 };
 
-export function Chip({ children, tone = "default" }: { children: ReactNode; tone?: Tone | "muted" }) {
+export function Chip({
+  children,
+  tone = "default",
+  className = "",
+}: {
+  children: ReactNode;
+  tone?: Tone | "muted";
+  className?: string;
+}) {
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${CHIP_TONE[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${CHIP_TONE[tone]} ${className}`}
     >
       {children}
     </span>

@@ -30,7 +30,7 @@ test("a week change card shows before → after and the concern, and Week reflec
   await expect(chat.conversation.getByText(/^Week updated\./)).toBeVisible();
 
   await openTab(page, "Week");
-  const days = page.locator("main ol > li").filter({ visible: true });
+  const days = page.getByRole("region", { name: "This week", exact: true }).locator("ol > li");
   const dates = weekDates(weekStartOf(today));
   await expect(days).toHaveCount(7);
   await expect(days.nth(dates.indexOf(a.date))).toContainText(b.title);

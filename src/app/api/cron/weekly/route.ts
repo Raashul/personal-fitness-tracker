@@ -1,12 +1,12 @@
-// Saturday-night replan of next week. Vercel Cron calls GET with "Authorization: Bearer $CRON_SECRET".
+// Saturday-night replan of next week and the two after it. Vercel Cron calls GET with "Authorization: Bearer $CRON_SECRET".
 import type { CronWeeklyResponse } from "@/domain/api";
 import { getDb } from "@/db/client";
 import { addDays, weekStartOf } from "@/lib/dates";
 import { safeEqual } from "@/lib/auth";
-import { replanWeek } from "@/lib/proposals/apply";
+import { replanWeeks } from "@/lib/proposals/apply";
 import { handle, HttpError, todayFor } from "../../_lib/http";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 async function run(req: Request): Promise<Response> {
   return handle(async () => {
@@ -18,7 +18,12 @@ async function run(req: Request): Promise<Response> {
     const db = await getDb();
     const today = await todayFor(db);
     const weekStart = addDays(weekStartOf(today), 7);
-    const plan = await replanWeek(db, weekStart, { reason: "weekly review", source: "weekly", today });
+    const [plan] = await replanWeeks(db, weekStart, {
+      reason: "weekly review",
+      source: "weekly",
+      today,
+      through: addDays(weekStart, 14),
+    });
     return Response.json({ weekStart, planId: plan.id } satisfies CronWeeklyResponse);
   });
 }
