@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   // Migrations are read from ./drizzle at startup; ship them with every serverless function.
   outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
   partialPrefetching: true,
+  experimental: {
+    // Revisiting a tab within 5 minutes renders from the client cache. Writes call router.refresh(), which clears it.
+    staleTimes: { dynamic: 300 },
+  },
   turbopack: {
     rules: {
       "*.css": {
