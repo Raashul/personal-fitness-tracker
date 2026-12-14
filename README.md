@@ -19,6 +19,8 @@ Product decisions live in [DESIGN.md](DESIGN.md).
 
 ## Deploy
 
+Production: https://personal-fitness-tracker-three-beta.vercel.app (Vercel project `personal-fitness-tracker`, linked in `.vercel/`).
+
 Production runs on Vercel (Hobby plan, functions in Washington, D.C., `iad1`) against a Supabase Postgres database (free plan, US East), so the functions sit next to the database. Local `npm run dev` uses the same database by default, so the phone and the laptop see the same data. From Kathmandu every local query crosses to US East, so local pages load slower than production.
 
 ### Environment variables
