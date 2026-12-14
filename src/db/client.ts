@@ -16,10 +16,13 @@ export async function createDb(opts: { url?: string; memory?: boolean } = {}): P
     const postgres = (await import("postgres")).default;
     // Supabase's transaction pooler (port 6543) has no prepared statements and wants TLS. Each
     // serverless instance keeps a small pool that closes when idle; the pooler multiplexes them.
+    // The pooler also hangs forever on pipelined queries, which postgres.js sends whenever more
+    // queries are in flight than the pool has connections, so send one query per connection at a time.
     const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
     const sql = postgres(url, {
       prepare: false,
       max: 3,
+      max_pipeline: 1,
       idle_timeout: 20,
       connect_timeout: 10,
       ssl: local ? false : "require",
