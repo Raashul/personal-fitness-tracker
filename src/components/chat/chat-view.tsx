@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { ChatRequest, ChatResponse } from "@/domain/api";
+import { flushSync } from "react-dom";
+import type { ChatHistoryResponse, ChatRequest, ChatResponse } from "@/domain/api";
 import type { ChatMessage } from "@/domain/types";
 import { useVoiceOutbox } from "../global-voice";
 import { MicIcon, SendIcon } from "../icons";
@@ -14,6 +15,7 @@ import { VoiceBar, VoiceErrorAlert } from "./voice-bar";
 
 type LocalMessage = ChatMessage & { failed?: string; from?: string };
 
+const EARLIER_PAGE = 30;
 const DEFAULT_PLACEHOLDER = "Tell the coach anything…";
 const FIX_HINT = "What should change? e.g. “last set was 5, not 4”";
 
@@ -29,11 +31,13 @@ Then tell me what you want to hit this quarter, like “bench 235, half under 1:
 
 export function ChatView({
   initialMessages,
+  hasEarlier: initialHasEarlier,
   lookups,
   prefill,
   top,
 }: {
   initialMessages: ChatMessage[];
+  hasEarlier: boolean;
   lookups: ProposalLookups;
   prefill: string;
   /** Rendered above the messages (the "Today's plan" card). */
@@ -48,14 +52,17 @@ export function ChatView({
   const endRef = useRef<HTMLDivElement>(null);
   const localId = useRef(0);
   const firstScroll = useRef(true);
+  const { setSentinel, ...earlier } = useEarlierMessages(messages, setMessages, initialHasEarlier);
 
+  // Keyed on the newest message, so prepending earlier history doesn't jump to the bottom.
+  const lastId = messages.at(-1)?.id;
   useEffect(() => {
     endRef.current?.scrollIntoView({
       block: "end",
       behavior: firstScroll.current ? "auto" : "smooth",
     });
     firstScroll.current = false;
-  }, [messages.length, sending]);
+  }, [lastId, sending]);
 
   useEffect(() => {
     if (prefill) focusInput(inputRef.current);
@@ -120,6 +127,7 @@ export function ChatView({
           ),
         ...data.messages,
       ]);
+      router.refresh();
     } catch (e) {
       const reason = e instanceof TypeError ? "No connection." : e instanceof Error ? e.message : "Not sent.";
       setMessages((m) => m.map((x) => (x.id === id ? { ...x, failed: reason } : x)));
@@ -167,6 +175,17 @@ export function ChatView({
       <div className="flex flex-1 flex-col gap-4 px-5 pb-4">
         {top}
         <div role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-4">
+          {earlier.hasEarlier ? (
+            <button
+              ref={setSentinel}
+              type="button"
+              onClick={() => void earlier.load()}
+              disabled={earlier.loading}
+              className="min-h-11 self-center text-sm text-muted underline-offset-4 hover:underline disabled:opacity-50"
+            >
+              {earlier.loading ? "Loading…" : earlier.error ?? "Show earlier messages"}
+            </button>
+          ) : null}
           {messages.length === 0 ? <CoachText text={INTRO} /> : null}
           {messages.map((m) =>
             m.role === "user" ? (
@@ -237,6 +256,50 @@ export function ChatView({
       </form>
     </div>
   );
+}
+
+/**
+ * Loads older history when the top of the conversation scrolls into view, keeping the
+ * messages on screen where they were while the older ones are prepended above them.
+ */
+function useEarlierMessages(
+  messages: LocalMessage[],
+  setMessages: React.Dispatch<React.SetStateAction<LocalMessage[]>>,
+  initialHasEarlier: boolean,
+) {
+  const [hasEarlier, setHasEarlier] = useState(initialHasEarlier);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentinel, setSentinel] = useState<HTMLButtonElement | null>(null);
+  const oldest = messages.find((m) => !m.id.startsWith("local-"))?.createdAt;
+
+  const load = useCallback(async () => {
+    if (loading || !oldest) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/chat?before=${encodeURIComponent(oldest)}&limit=${EARLIER_PAGE}`);
+      if (!res.ok) throw new Error(await readError(res));
+      const data = (await res.json()) as ChatHistoryResponse;
+      const fromBottom = document.documentElement.scrollHeight - window.scrollY;
+      flushSync(() => setMessages((m) => [...data.messages, ...m]));
+      window.scrollTo({ top: document.documentElement.scrollHeight - fromBottom });
+      setHasEarlier(data.messages.length === EARLIER_PAGE);
+    } catch (e) {
+      setError(e instanceof Error ? `${e.message} Tap to retry.` : "Couldn't load. Tap to retry.");
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, oldest, setMessages]);
+
+  useEffect(() => {
+    if (!sentinel || !hasEarlier || error) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && void load(), { rootMargin: "400px 0px 0px 0px" });
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [sentinel, hasEarlier, error, load]);
+
+  return { hasEarlier, loading, error, load, setSentinel };
 }
 
 function focusInput(el: HTMLTextAreaElement | null) {

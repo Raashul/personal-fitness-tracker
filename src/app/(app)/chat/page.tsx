@@ -13,6 +13,9 @@ import { firstParam, loadBase, loadGoalMoments, type SearchParams } from "../_li
 
 export const metadata: Metadata = { title: "Coach" };
 
+/** Messages rendered on load; older ones are fetched as the user scrolls up. */
+const FIRST_PAGE = 30;
+
 export default function ChatPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense
@@ -32,7 +35,7 @@ async function ChatScreen({ searchParams }: { searchParams: SearchParams }) {
   const [{ db, settings, today }, sp] = await Promise.all([loadBase(), searchParams]);
   const weekStart = weekStartOf(today);
   const [messages, plan, lastWeek, goals, timeOff, goalState] = await Promise.all([
-    listMessages(db, { limit: 200 }),
+    listMessages(db, { limit: FIRST_PAGE + 1 }),
     getWeekPlan(db, weekStart),
     getWeekPlan(db, addDays(weekStart, -7)),
     listGoals(db, { includeInactive: true }),
@@ -56,7 +59,8 @@ async function ChatScreen({ searchParams }: { searchParams: SearchParams }) {
     <>
       <ScreenHeader eyebrow={formatLongDate(today)} title="Coach" right={<Chip tone="accent">{quarterChip(today)}</Chip>} />
       <ChatView
-        initialMessages={messages}
+        initialMessages={messages.slice(-FIRST_PAGE)}
+        hasEarlier={messages.length > FIRST_PAGE}
         lookups={{ plannedById, goalsById }}
         prefill={prefill}
         top={
