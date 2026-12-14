@@ -307,10 +307,15 @@ export function formatMarkValue(value: number, unit: GoalUnit): string {
   return unit === "lb" ? formatNumber(value, 1) : formatGoalValue(value, unit);
 }
 
-/** Time left to a goal moment: days within two weeks, whole weeks beyond. */
+/** A goal on a tag: "Squat 225", "Pull-ups 12 reps"; a lift label's trailing "1RM" is implied by the number. */
+export function goalTag(goal: { label: string; unit: GoalUnit }, value: number): string {
+  return `${goal.label.replace(/\s*1RM$/i, "")} ${formatMarkValue(value, goal.unit)}`;
+}
+
+/** Time left to a goal moment: days within the 3-week planning window, whole weeks beyond. */
 export function goalCountdown(today: IsoDate, date: IsoDate): { n: number; unit: string } {
   const days = Math.max(0, daysBetween(today, date));
-  if (days <= 14) return { n: days, unit: days === 1 ? "day" : "days" };
+  if (days <= 21) return { n: days, unit: days === 1 ? "day" : "days" };
   const weeks = Math.round(days / 7);
   return { n: weeks, unit: weeks === 1 ? "wk" : "wks" };
 }

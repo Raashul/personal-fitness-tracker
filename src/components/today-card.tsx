@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { IsoDate, PlannedSession } from "@/domain/types";
 import type { GoalMark } from "@/lib/plan";
-import { dayStatus, formatMarkValue } from "./format";
+import { dayStatus, goalTag } from "./format";
 import { GoalMarkChip } from "./goal-moment";
 import { StarIcon } from "./icons";
 import { PlannedItems } from "./session-items";
@@ -35,7 +35,7 @@ export function TodayCard({
         </span>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">
-            Tomorrow: {ahead.goal.label} {formatMarkValue(ahead.planned, ahead.goal.unit)}
+            Tomorrow: {goalTag(ahead.goal, ahead.planned)}
           </p>
           <p className="text-xs text-muted">{tomorrow.session.title}. Sleep and eat well tonight.</p>
         </div>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Goal, IsoDate } from "@/domain/types";
 import { hasAttemptDay, type GoalMoment } from "@/lib/plan";
-import { formatMarkValue, formatShortDate, goalCountdown } from "../format";
+import { formatMarkValue, formatShortDate, goalCountdown, goalTag } from "../format";
 import { dayLabel, momentFix, QuickReply } from "../goal-moment";
 import { Card, SectionLabel } from "../ui";
 
@@ -55,7 +55,7 @@ export function GoalStrip({ goals, moments, today }: { goals: Goal[]; moments: G
 function StripRow({ goal, moment, today }: { goal: Goal; moment: GoalMoment; today: IsoDate }) {
   const title = (
     <p className="num font-semibold text-ink">
-      {goal.label} {formatMarkValue(goal.target, goal.unit)}
+      {goalTag(goal, goal.target)}
     </p>
   );
   const quarter = `${goal.quarter.slice(5)} goal`;
