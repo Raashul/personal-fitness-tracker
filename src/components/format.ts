@@ -11,6 +11,7 @@ import type {
   SessionKind,
   SessionStatus,
   SetSpec,
+  TimeOff,
   TrackedMovement,
 } from "@/domain/types";
 import {
@@ -291,6 +292,24 @@ export const DAY_STATUS_LABEL: Record<DayStatus, string> = {
   planned: "Planned",
   rest: "Rest",
 };
+
+const TIME_OFF_LABEL: Record<TimeOff["kind"], string> = {
+  travel: "Travel",
+  holiday: "Holiday",
+  sick: "Sick",
+  injury: "Injured",
+  other: "Time off",
+};
+
+/** The time off covering a date, if any. */
+export function timeOffOn(date: IsoDate, timeOff: TimeOff[]): TimeOff | null {
+  return timeOff.find((t) => t.start <= date && date <= t.end) ?? null;
+}
+
+/** A rest day's title: the time-off reason ("Travel", "Sick") when there is one, else the session's own. */
+export function restTitle(session: { title: string }, off: TimeOff | null): string {
+  return off ? TIME_OFF_LABEL[off.kind] : session.title;
+}
 
 // ---------------------------------------------------------------- goals
 

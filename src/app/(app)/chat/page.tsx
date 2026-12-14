@@ -3,10 +3,10 @@ import { Suspense } from "react";
 import { ChatView } from "@/components/chat/chat-view";
 import type { GoalSummary, ProposalLookups } from "@/components/chat/proposal-bodies";
 import type { PlannedSession } from "@/domain/types";
-import { formatLongDate, quarterChip } from "@/components/format";
+import { formatLongDate, quarterChip, timeOffOn } from "@/components/format";
 import { TodayCard } from "@/components/today-card";
 import { Chip, ScreenHeader, ScreenSkeleton } from "@/components/ui";
-import { getWeekPlan, listGoals, listMessages } from "@/db/repo";
+import { getWeekPlan, listGoals, listMessages, listTimeOff } from "@/db/repo";
 import { addDays, weekStartOf } from "@/lib/dates";
 import { sessionGoalMarks } from "@/lib/plan";
 import { firstParam, loadBase, loadGoalMoments, type SearchParams } from "../_lib/load";
@@ -31,11 +31,12 @@ export default function ChatPage({ searchParams }: { searchParams: SearchParams 
 async function ChatScreen({ searchParams }: { searchParams: SearchParams }) {
   const [{ db, settings, today }, sp] = await Promise.all([loadBase(), searchParams]);
   const weekStart = weekStartOf(today);
-  const [messages, plan, lastWeek, goals, goalState] = await Promise.all([
+  const [messages, plan, lastWeek, goals, timeOff, goalState] = await Promise.all([
     listMessages(db, { limit: 200 }),
     getWeekPlan(db, weekStart),
     getWeekPlan(db, addDays(weekStart, -7)),
     listGoals(db, { includeInactive: true }),
+    listTimeOff(db, today, today),
     loadGoalMoments(db, settings, today),
   ]);
 
@@ -65,6 +66,7 @@ async function ChatScreen({ searchParams }: { searchParams: SearchParams }) {
             hasPlan={plan !== null}
             goals={session ? marksOf(session) : []}
             tomorrow={tomorrowSession ? { session: tomorrowSession, goals: marksOf(tomorrowSession) } : null}
+            timeOff={timeOffOn(today, timeOff)}
           />
         }
       />

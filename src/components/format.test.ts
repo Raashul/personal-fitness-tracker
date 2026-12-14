@@ -16,7 +16,9 @@ import {
   formatWeekRange,
   goalProgress,
   quarterChip,
+  restTitle,
   sessionHeadline,
+  timeOffOn,
   weeklySeries,
 } from "./format";
 
@@ -230,5 +232,21 @@ describe("week rows", () => {
     expect(formatVsUsual(-36)).toBe("−36%");
     expect(formatVsUsual(0)).toBe("0%");
     expect(formatVsUsual(null)).toBe("—");
+  });
+});
+
+describe("rest day titles", () => {
+  const trip = { id: "t1", start: "2026-12-16", end: "2026-12-18", kind: "travel" as const, note: "Pokhara" };
+  const sick = { id: "t2", start: "2026-12-20", end: "2026-12-20", kind: "sick" as const, note: null };
+
+  it("names a day in time off by its reason", () => {
+    expect(restTitle({ title: "Rest" }, timeOffOn("2026-12-16", [trip, sick]))).toBe("Travel");
+    expect(restTitle({ title: "Rest" }, timeOffOn("2026-12-18", [trip, sick]))).toBe("Travel");
+    expect(restTitle({ title: "Rest" }, timeOffOn("2026-12-20", [trip, sick]))).toBe("Sick");
+  });
+
+  it("keeps Rest outside time off", () => {
+    expect(timeOffOn("2026-12-19", [trip, sick])).toBeNull();
+    expect(restTitle({ title: "Rest" }, null)).toBe("Rest");
   });
 });

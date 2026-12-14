@@ -1,7 +1,7 @@
 import Link from "next/link";
-import type { IsoDate, PlannedSession } from "@/domain/types";
+import type { IsoDate, PlannedSession, TimeOff } from "@/domain/types";
 import type { GoalMark } from "@/lib/plan";
-import { dayStatus, goalTag } from "./format";
+import { dayStatus, goalTag, restTitle } from "./format";
 import { GoalMarkChip } from "./goal-moment";
 import { StarIcon } from "./icons";
 import { PlannedItems } from "./session-items";
@@ -17,6 +17,7 @@ export function TodayCard({
   hasPlan,
   goals,
   tomorrow,
+  timeOff,
 }: {
   session: PlannedSession | null;
   today: IsoDate;
@@ -25,6 +26,8 @@ export function TodayCard({
   goals: GoalMark[];
   /** Tomorrow's session and its goal marks, for a heads-up the day before an attempt. */
   tomorrow: { session: PlannedSession; goals: GoalMark[] } | null;
+  /** Time off covering today: it names a rest day ("Travel") instead of "Rest". */
+  timeOff: TimeOff | null;
 }) {
   const ahead = tomorrow ? attemptOf(tomorrow.goals) : null;
   const headsUp =
@@ -59,7 +62,8 @@ export function TodayCard({
             Week
           </Link>
         </div>
-        <p className="mt-2 font-display text-xl font-semibold">{session?.title ?? "Rest"}</p>
+        <p className="mt-2 font-display text-xl font-semibold">{restTitle(session ?? { title: "Rest" }, timeOff)}</p>
+        {timeOff?.note ? <p className="mt-1 text-sm text-muted">{timeOff.note}</p> : null}
         {session?.note ? <p className="mt-1 text-sm text-muted">{session.note}</p> : null}
         {headsUp}
       </Card>

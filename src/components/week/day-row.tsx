@@ -1,6 +1,6 @@
-import type { PlannedSession, SessionKind } from "@/domain/types";
+import type { PlannedSession, SessionKind, TimeOff } from "@/domain/types";
 import type { GoalMark } from "@/lib/plan";
-import { formatShortDate, formatWeekday, sessionHeadline, type DayStatus } from "../format";
+import { formatShortDate, formatWeekday, restTitle, sessionHeadline, type DayStatus } from "../format";
 import { GoalMarkChip, isHighlight } from "../goal-moment";
 import { StarIcon } from "../icons";
 import { PlannedItems } from "../session-items";
@@ -14,6 +14,8 @@ export interface DayRowData {
   isToday: boolean;
   /** Goals this day attempts or tests. */
   goals: GoalMark[];
+  /** The time off a rest day falls in: it names the day ("Travel") instead of "Rest". */
+  timeOff: TimeOff | null;
 }
 
 const KIND_DOT: Record<SessionKind, string> = {
@@ -26,9 +28,11 @@ const KIND_DOT: Record<SessionKind, string> = {
 const ROW = "grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-2 py-2.5";
 
 /** One day of a week card. Days with targets or notes expand to them; today starts open. */
-export function DayRow({ session, status, shortfallNotes, isToday, goals }: DayRowData) {
+export function DayRow({ session, status, shortfallNotes, isToday, goals, timeOff }: DayRowData) {
   const rest = session.kind === "rest";
-  const hasBody = (!rest && session.items.length > 0) || shortfallNotes.length > 0 || session.note !== null;
+  const offNote = timeOff?.note ?? null;
+  const hasBody =
+    (!rest && session.items.length > 0) || shortfallNotes.length > 0 || session.note !== null || offNote !== null;
   const headline = rest || goals.length > 0 ? null : sessionHeadline(session.items);
   const highlight = goals.some(isHighlight);
   const summary = (
@@ -42,7 +46,7 @@ export function DayRow({ session, status, shortfallNotes, isToday, goals }: DayR
       </span>
       <span className={`flex min-w-0 items-center gap-2 font-display text-[15px] font-semibold ${rest ? "text-muted" : ""}`}>
         <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${KIND_DOT[session.kind]}`} />
-        <span className="truncate">{session.title}</span>
+        <span className="truncate">{rest ? restTitle(session, timeOff) : session.title}</span>
         {session.critical ? (
           <span title="Key session for a goal" className="shrink-0 text-accent">
             <StarIcon width={13} height={13} />
@@ -77,6 +81,7 @@ export function DayRow({ session, status, shortfallNotes, isToday, goals }: DayR
                 {n}
               </p>
             ))}
+            {offNote ? <p className="text-sm text-muted">{offNote}</p> : null}
             {session.note ? <p className="text-sm text-muted">{session.note}</p> : null}
           </div>
         </details>

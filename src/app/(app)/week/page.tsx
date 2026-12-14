@@ -7,6 +7,7 @@ import {
   type GoalAssessment,
   type IsoDate,
   type SessionLog,
+  type TimeOff,
   type WeekPlan,
 } from "@/domain/types";
 import {
@@ -15,13 +16,14 @@ import {
   planSourceLabel,
   quarterChip,
   shortfallNote,
+  timeOffOn,
 } from "@/components/format";
 import { VoiceOrigin } from "@/components/global-voice";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { Card, ScreenHeader, ScreenSkeleton } from "@/components/ui";
 import { GoalStrip } from "@/components/week/goal-strip";
 import { WeekCard, type WeekView } from "@/components/week/week-card";
-import { listLogs, listWeekPlans } from "@/db/repo";
+import { listLogs, listTimeOff, listWeekPlans } from "@/db/repo";
 import { addDays, weekStartOf } from "@/lib/dates";
 import { isHeavyWeek, loadVsUsual, reviewWeek, sessionGoalMarks, weekLoad, type WeekLoad } from "@/lib/plan";
 import { firstParam, loadBase, loadGoalMoments, type SearchParams } from "../_lib/load";
@@ -54,10 +56,11 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
   const lastWeek = addDays(firstWeek, 7 * (WEEKS_SHOWN - 1));
   const currentWeek = weekStartOf(today);
 
-  const [plans, baselinePlans, logs, goalState] = await Promise.all([
+  const [plans, baselinePlans, logs, timeOff, goalState] = await Promise.all([
     listWeekPlans(db, firstWeek, lastWeek),
     listWeekPlans(db, addDays(currentWeek, -7 * BASELINE_WEEKS), currentWeek),
     listLogs(db, firstWeek, addDays(lastWeek, 6)),
+    listTimeOff(db, firstWeek, addDays(lastWeek, 6)),
     loadGoalMoments(db, settings, today),
   ]);
   const usual = baselinePlans.filter((p) => !p.isDeload).map((p) => weekLoad(p.sessions));
@@ -67,6 +70,7 @@ async function WeekScreen({ searchParams }: { searchParams: SearchParams }) {
       weekStart,
       plan: plans.find((p) => p.weekStart === weekStart) ?? null,
       logs,
+      timeOff,
       usual,
       today,
       timezone: settings.timezone,
@@ -130,6 +134,7 @@ function weekView(input: {
   weekStart: IsoDate;
   plan: WeekPlan | null;
   logs: SessionLog[];
+  timeOff: TimeOff[];
   usual: WeekLoad[];
   today: IsoDate;
   timezone: string;
@@ -166,6 +171,7 @@ function weekView(input: {
           isToday: s.date === today,
           shortfallNotes,
           goals: sessionGoalMarks(s, input.goals, input.assessments),
+          timeOff: s.kind === "rest" ? timeOffOn(s.date, input.timeOff) : null,
           status: dayStatus({
             status: r?.status ?? s.status,
             kind: s.kind,

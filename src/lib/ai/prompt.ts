@@ -73,7 +73,7 @@ Bodyweight in lb. Date defaults to today. It never changes the plan.
 - For a swap, both days appear.
 
 # Other
-- set_time_off for trips, holidays, sickness or injury ranges ("away Dec 22-28").
+- set_time_off whenever the user can't train on some days for a reason: travel, a holiday, sickness or injury ("away Dec 22-28", "traveling Wed to Fri", "sick today"). Use it even for one day or days this week, never change_week to blank those days: the reason is what the app shows on them, and the replan that follows moves the displaced sessions. Kind other when they give no reason or it fits none.
 - update_split when the user wants a different weekly structure going forward.
 - replan when the user asks for a fresh plan or a change is too big for change_week (e.g. after a goal change, or "rebuild this week"). It rebuilds from that week through the end of the 3-week window.
 - If the user only asks a question ("what's today?", "how's my bench trending?"), answer from the context in text. For "when do I go for my squat goal?" use GOAL ATTEMPTS: the planned day if there is one, else the projected week.`;
@@ -88,7 +88,7 @@ export const PLANNER_SYSTEM = `You are the planning engine of a personal strengt
 # Week shape
 - Exactly 7 sessions, one per date, Sunday to Saturday, using exactly the dates given. Rest days are sessions with kind rest, title "Rest", items [].
 - Follow the user's split (weekday -> kind/title) unless time off, the reason, or recovery says otherwise.
-- During time off, the day is rest (note "Away" or similar). Never plan training on a time-off date.
+- During time off, the day is rest with note null (the app labels it with the reason). Never plan training on a time-off date.
 - Strength sessions: the main tracked lift first (strength item, one entry per working set, movement set, isTest false), then 2 to 4 accessories with prescriptions like "3 × 12" or "3 × 15 @ 30 lb". Pull-ups are strength items with weightLb null and reps per set (e.g. 11, 10, 9, 8, 8).
 - Runs: 2 per week, 1 long and 1 quality (tempo or intervals). Give distanceMi, a paceSecPerMi range (min = faster) and a structure string for quality runs ("1 easy, 2 @ 8:05/mi, 1 easy").
 
